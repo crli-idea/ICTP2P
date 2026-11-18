@@ -18,6 +18,8 @@
 <body>
 <header class="topbar"><div class="wrap bar-inner"><a class="brand" href="#"><span class="brand-mark">↗</span>ICTP2P<span>私有网络图解</span></a><nav class="top-nav" aria-label="页面导航"><a href="#private-network" class="private-focus-link">① 建网络与 IP</a><a href="#peer-send" class="private-focus-link">② A 如何发给 B</a></nav></div></header>
 <main class="wrap">
+  <p class="boundary-note"><strong>新：<a href="p2p-packet-map.html">查看一张完整大图：下载程序、socket 端口、两端内核/网卡、WireGuard Agent、NAT 与文件落盘</a>。</strong>图中标明预计语言和框架，可放大、平移并下载独立 SVG；系统私网采用新的 WireGuard 目标路线，见 <a href="adr/0001-wireguard-private-network.md">技术决策</a>。本页下方保留基础概念与早期应用内方案的分步讲解。
+  </p>
   <div class="hero"><div><div class="eyebrow">TWO QUESTIONS, ONE COMPLETE JOURNEY</div><h1>私网怎样建起来？<br><em>A 怎样把数据发给 B？</em></h1><p class="lead">先建立“网络成员与 IP 的对应关系”，再建立“成员之间的实际连接”。私网 IP 帮你找到目标；真正搬运数据的是经过认证的加密通道。</p></div><aside class="hero-note"><strong>架构演示 · 不是已经实现的组网功能</strong>以下只讲建网与 A → B 传输。按钮模拟过程，不向外发送数据；现有程序仍使用可达 HTTP 地址。</aside></div>
 
   <section class="focus-section" id="private-network" aria-labelledby="private-title"><div class="question-header"><div><div class="question-title"><span class="question-badge">1</span><h2 id="private-title">怎么构建私有网络，以及里面的 IP？</h2></div><p class="focus-lead">公网服务创建一个网络，确定谁能加入，再从地址池给每个身份分配一个唯一地址。<strong>地址由软件分配，不向家庭路由器申请。</strong></p></div><span class="tag">点击四步，观察服务端记录</span></div>

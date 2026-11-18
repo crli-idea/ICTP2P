@@ -2,6 +2,8 @@
 
 状态：**设计稿，待实现**。对应当前 HTTP 直连版本之后的演进，不代表已上线或可通过现有命令启用。协议细节见 [p2p-protocol.md](p2p-protocol.md)，实施顺序见 [p2p-roadmap.md](p2p-roadmap.md)。
 
+**后续决策：系统级私网目标采用 WireGuard 路线，见 [ADR 0001](adr/0001-wireguard-private-network.md) 和 [端到端完整大图](p2p-packet-map.html)。** 本文下方 WebRTC/ICE/TURN 与“首阶段仅程序内寻址”描述保留为早期应用级路线；不代表 WireGuard 已支持 TURN，也不再作为系统私网目标的默认技术栈。系统私网的验证顺序与边界以 ADR 为准。
+
 先看图：[交互式 HTML 架构讲解](p2p-explainer.html)。文件独立、无需联网，下载后用浏览器打开；所有连接与速度均为教学示例，不执行真实组网。
 
 ## 1. 要达到的使用效果

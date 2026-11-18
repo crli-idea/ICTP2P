@@ -1,0 +1,217 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="3040" height="2900" viewBox="0 0 3040 2900" role="img" aria-labelledby="map-title map-description">
+<title id="map-title">从源站下载到 A，再经过 WireGuard 私网传给 B 的完整网络层级图</title>
+<desc id="map-description">同时展示两个独立 TCP 连接、虚拟网卡、Go Agent、WireGuard UDP 套接字、物理网卡、NAT、公网直连与另行设计的加密包中继，以及语言框架选型。全部为待实现方案与文档示例地址。</desc>
+<style>.mono{font-family:Consolas,monospace}text{font-family:Inter,'Segoe UI','Microsoft YaHei',sans-serif}.faded{opacity:.13} .connection{transition:opacity .15s}.node{transition:opacity .15s}</style>
+<defs><marker id="green" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L12 6 L0 12Z" fill="#087d68"/></marker><marker id="green-start" viewBox="0 0 12 12" refX="2" refY="6" markerWidth="5" markerHeight="5" orient="auto"><path d="M12 0 L0 6 L12 12Z" fill="#087d68"/></marker><marker id="orange" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L12 6 L0 12Z" fill="#c47732"/></marker><marker id="orange-start" viewBox="0 0 12 12" refX="2" refY="6" markerWidth="5" markerHeight="5" orient="auto"><path d="M12 0 L0 6 L12 12Z" fill="#c47732"/></marker><marker id="blue" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L12 6 L0 12Z" fill="#426ac0"/></marker><marker id="blue-start" viewBox="0 0 12 12" refX="2" refY="6" markerWidth="5" markerHeight="5" orient="auto"><path d="M12 0 L0 6 L12 12Z" fill="#426ac0"/></marker><marker id="purple" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L12 6 L0 12Z" fill="#8d55b6"/></marker><marker id="purple-start" viewBox="0 0 12 12" refX="2" refY="6" markerWidth="5" markerHeight="5" orient="auto"><path d="M12 0 L0 6 L12 12Z" fill="#8d55b6"/></marker></defs>
+<rect x="0" y="0" width="3040" height="2900" rx="0" fill="#f5f8f7" stroke="none" stroke-width="2"/>
+<text x="65" y="51" font-size="31" fill="#243b4b" font-weight="700"><tspan x="65" dy="0">ICTP2P  /  一张图看完整条数据路径</tspan></text>
+<text x="65" y="86" font-size="21" fill="#607583" font-weight="400"><tspan x="65" dy="0">系统私网目标方案：WireGuard + TUN/Wintun。所有 IP、端口均为教学示例；尚未实现或部署。</tspan></text>
+<g id="origin" class="node" data-layer="download"><title>源站 · 198.51.100.100:443；HTTP Range over HTTPS / TCP；例如取文件的某个字节范围；源站返回的 TCP/TLS 连接在 A 终止，不会直接延伸到 B</title>
+<rect x="90" y="120" width="790" height="155" rx="16" fill="#fff6ed" stroke="#e1bb94" stroke-width="2"/>
+<text x="112" y="155" font-size="25" fill="#243b4b" font-weight="650"><tspan x="112" dy="0">源站 · 198.51.100.100:443</tspan></text>
+<text x="112" y="193" font-size="20" fill="#526c78" font-weight="400"><tspan x="112" dy="0">HTTP Range over HTTPS / TCP；例如取文件的某个字节范围</tspan><tspan x="112" dy="30.4">源站返回的 TCP/TLS 连接在 A 终止，不会直接延伸到 B</tspan></text>
+<text x="814" y="154" font-size="15" fill="#5d7a71" font-weight="400"><tspan x="814" dy="0">外部服务</tspan></text>
+</g>
+<g id="public-control" class="node" data-layer="control"><title>公网协调服务 · control.example:443；预计：TypeScript / Node.js 24 + Fastify + WebSocket + SQLite；认证成员、分配 IP、签署 WireGuard 公钥绑定、交换端点与协助试连</title>
+<rect x="1040" y="120" width="920" height="155" rx="16" fill="#eef3fc" stroke="#b6c9e8" stroke-width="2"/>
+<text x="1062" y="155" font-size="25" fill="#243b4b" font-weight="650"><tspan x="1062" dy="0">公网协调服务 · control.example:443</tspan></text>
+<text x="1062" y="193" font-size="20" fill="#526c78" font-weight="400"><tspan x="1062" dy="0">预计：TypeScript / Node.js 24 + Fastify + WebSocket + SQLite</tspan><tspan x="1062" dy="30.4">认证成员、分配 IP、签署 WireGuard 公钥绑定、交换端点与协助试连</tspan></text>
+<text x="1729" y="154" font-size="15" fill="#5d7a71" font-weight="400"><tspan x="1729" dy="0">Caddy / HTTPS / WSS</tspan></text>
+</g>
+<g id="destination-file" class="node" data-layer="inner"><title>B 的最终文件 · 磁盘；校验块摘要 → 偏移写入 .part → fsync → 最终 SHA-256；完整文件验证后原子发布；断线按已提交块续传</title>
+<rect x="2160" y="120" width="790" height="155" rx="16" fill="#edf7ef" stroke="#b4d7bf" stroke-width="2"/>
+<text x="2182" y="155" font-size="25" fill="#243b4b" font-weight="650"><tspan x="2182" dy="0">B 的最终文件 · 磁盘</tspan></text>
+<text x="2182" y="193" font-size="20" fill="#526c78" font-weight="400"><tspan x="2182" dy="0">校验块摘要 → 偏移写入 .part → fsync → 最终 SHA-256</tspan><tspan x="2182" dy="30.4">完整文件验证后原子发布；断线按已提交块续传</tspan></text>
+</g>
+<rect x="60" y="370" width="850" height="1530" rx="25" fill="#eff4f1" stroke="#c2d3c9" stroke-width="2"/>
+<rect x="2130" y="370" width="850" height="1530" rx="25" fill="#eff4f1" stroke="#c2d3c9" stroke-width="2"/>
+<text x="90" y="414" font-size="29" fill="#243b4b" font-weight="700"><tspan x="90" dy="0">设备 A · 异地下载节点</tspan></text>
+<text x="90" y="447" font-size="20" fill="#617c6a" font-weight="400"><tspan x="90" dy="0">虚拟 IP 10.203.0.8  /  物理网卡 IP 192.168.1.10</tspan></text>
+<text x="2160" y="414" font-size="29" fill="#243b4b" font-weight="700"><tspan x="2160" dy="0">设备 B · 你的聚合电脑</tspan></text>
+<text x="2160" y="447" font-size="20" fill="#617c6a" font-weight="400"><tspan x="2160" dy="0">虚拟 IP 10.203.0.9  /  物理网卡 IP 192.168.50.20</tspan></text>
+<rect x="90" y="480" width="790" height="265" rx="16" fill="#fff" stroke="#c8d8ce" stroke-width="2"/>
+<text x="110" y="515" font-size="22" fill="#243b4b" font-weight="650"><tspan x="110" dy="0">业务程序 · 当前 JavaScript / Node.js，预计逐步迁移 TypeScript</tspan></text>
+<g id="a-origin-socket" class="node" data-layer="download"><title>① 源站下载 socket；TCP 本地临时端口 53124；对端：源站 TCP 443；TLS 解密，读出文件字节</title>
+<rect x="110" y="540" width="340" height="170" rx="16" fill="#fff6ed" stroke="#e1bb94" stroke-width="2"/>
+<text x="132" y="575" font-size="25" fill="#243b4b" font-weight="650"><tspan x="132" dy="0">① 源站下载 socket</tspan></text>
+<text x="132" y="613" font-size="20" fill="#526c78" font-weight="400"><tspan x="132" dy="0">TCP 本地临时端口 53124</tspan><tspan x="132" dy="30.4">对端：源站 TCP 443</tspan><tspan x="132" dy="30.4">TLS 解密，读出文件字节</tspan></text>
+</g>
+<g id="a-peer-socket" class="node" data-layer="inner"><title>② 发给 B 的新 socket；TCP 10.203.0.8:51000；→ 10.203.0.9:8788；另一个连接，发送文件块</title>
+<rect x="500" y="540" width="350" height="170" rx="16" fill="#edf7ef" stroke="#b4d7bf" stroke-width="2"/>
+<text x="522" y="575" font-size="25" fill="#243b4b" font-weight="650"><tspan x="522" dy="0">② 发给 B 的新 socket</tspan></text>
+<text x="522" y="613" font-size="20" fill="#526c78" font-weight="400"><tspan x="522" dy="0">TCP 10.203.0.8:51000</tspan><tspan x="522" dy="30.4">→ 10.203.0.9:8788</tspan><tspan x="522" dy="30.4">另一个连接，发送文件块</tspan></text>
+</g>
+<g data-layer="inner" class="connection"><path d="M450 623 H500" fill="none" stroke="#087d68" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#green)"/>
+</g>
+<text x="443" y="738" font-size="17" fill="#526c78" font-weight="400"><tspan x="443" dy="0">内存 / 可选缓存：取出字节，再写入新的发送连接</tspan></text>
+<g id="b-service" class="node" data-layer="inner"><title>B 的接收服务 · Node.js / 预计 TypeScript；TCP 监听 10.203.0.9:8788（或绑定全部允许的本地地址）；收到的是 A→B 这条连接重组后的应用字节；业务处理器校验任务权限与块摘要；Go 网络 Agent 不替它写最终文件；文件块落盘并持久化成功后，再向 A 返回确认</title>
+<rect x="2160" y="480" width="790" height="265" rx="16" fill="#edf7ef" stroke="#b4d7bf" stroke-width="2"/>
+<text x="2182" y="515" font-size="25" fill="#243b4b" font-weight="650"><tspan x="2182" dy="0">B 的接收服务 · Node.js / 预计 TypeScript</tspan></text>
+<text x="2182" y="553" font-size="20" fill="#526c78" font-weight="400"><tspan x="2182" dy="0">TCP 监听 10.203.0.9:8788（或绑定全部允许的本地地址）</tspan><tspan x="2182" dy="30.4">收到的是 A→B 这条连接重组后的应用字节</tspan><tspan x="2182" dy="30.4">业务处理器校验任务权限与块摘要；Go 网络 Agent 不替它写最终文件</tspan><tspan x="2182" dy="30.4">文件块落盘并持久化成功后，再向 A 返回确认</tspan></text>
+</g>
+<g data-layer="inner" class="connection"><path d="M2560 480 V275" fill="none" stroke="#087d68" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#green)"/>
+</g>
+<text x="2580" y="330" font-size="19" fill="#087d68" font-weight="400"><tspan x="2580" dy="0">校验后写文件</tspan></text>
+<text x="90" y="793" font-size="21" fill="#243b4b" font-weight="650"><tspan x="90" dy="0">操作系统内核：两条 TCP 路径彼此独立</tspan></text>
+<text x="2160" y="793" font-size="21" fill="#243b4b" font-weight="650"><tspan x="2160" dy="0">操作系统内核：为虚拟地址处理 TCP/IP</tspan></text>
+<g id="a-origin-kernel" class="node" data-layer="download"><title>源站连接的 TCP/IP；本地：192.168.1.10:53124；远端：198.51.100.100:443；默认路由 → 家庭路由器</title>
+<rect x="110" y="825" width="340" height="170" rx="16" fill="#fff6ed" stroke="#e1bb94" stroke-width="2"/>
+<text x="132" y="860" font-size="25" fill="#243b4b" font-weight="650"><tspan x="132" dy="0">源站连接的 TCP/IP</tspan></text>
+<text x="132" y="898" font-size="20" fill="#526c78" font-weight="400"><tspan x="132" dy="0">本地：192.168.1.10:53124</tspan><tspan x="132" dy="30.4">远端：198.51.100.100:443</tspan><tspan x="132" dy="30.4">默认路由 → 家庭路由器</tspan></text>
+</g>
+<g id="a-inner-kernel" class="node" data-layer="inner"><title>A→B 的内层 TCP/IP；源：10.203.0.8:51000；目标：10.203.0.9:8788；路由 10.203.0.0/24 → ictp0</title>
+<rect x="500" y="825" width="350" height="170" rx="16" fill="#edf7ef" stroke="#b4d7bf" stroke-width="2"/>
+<text x="522" y="860" font-size="25" fill="#243b4b" font-weight="650"><tspan x="522" dy="0">A→B 的内层 TCP/IP</tspan></text>
+<text x="522" y="898" font-size="20" fill="#526c78" font-weight="400"><tspan x="522" dy="0">源：10.203.0.8:51000</tspan><tspan x="522" dy="30.4">目标：10.203.0.9:8788</tspan><tspan x="522" dy="30.4">路由 10.203.0.0/24 → ictp0</tspan></text>
+</g>
+<g id="b-inner-kernel" class="node" data-layer="inner"><title>B 的内核接收原始 IP 包，完成 TCP 重组；源：10.203.0.8:51000 → 本地目标：10.203.0.9:8788；内核按 TCP 目标端口，把字节交给上面的监听 socket；回复包地址和端口对调，按虚拟网段路由反向返回</title>
+<rect x="2160" y="825" width="790" height="170" rx="16" fill="#edf7ef" stroke="#b4d7bf" stroke-width="2"/>
+<text x="2182" y="860" font-size="25" fill="#243b4b" font-weight="650"><tspan x="2182" dy="0">B 的内核接收原始 IP 包，完成 TCP 重组</tspan></text>
+<text x="2182" y="898" font-size="20" fill="#526c78" font-weight="400"><tspan x="2182" dy="0">源：10.203.0.8:51000 → 本地目标：10.203.0.9:8788</tspan><tspan x="2182" dy="30.4">内核按 TCP 目标端口，把字节交给上面的监听 socket</tspan><tspan x="2182" dy="30.4">回复包地址和端口对调，按虚拟网段路由反向返回</tspan></text>
+</g>
+<g data-layer="download" class="connection"><path d="M280 825 V710" fill="none" stroke="#c47732" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#orange)"/>
+</g>
+<g data-layer="inner" class="connection"><path d="M675 710 V825" fill="none" stroke="#087d68" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#green)"/>
+</g>
+<g data-layer="inner" class="connection"><path d="M2560 825 V745" fill="none" stroke="#087d68" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#green)"/>
+</g>
+<g id="a-tun" class="node" data-layer="inner"><title>虚拟网卡 ictp0；IP：10.203.0.8/32；Linux TUN / Windows Wintun；没有 TCP/UDP 端口；交付 IP 包</title>
+<rect x="500" y="1065" width="350" height="155" rx="16" fill="#edf7ef" stroke="#b4d7bf" stroke-width="2"/>
+<text x="522" y="1100" font-size="25" fill="#243b4b" font-weight="650"><tspan x="522" dy="0">虚拟网卡 ictp0</tspan></text>
+<text x="522" y="1138" font-size="20" fill="#526c78" font-weight="400"><tspan x="522" dy="0">IP：10.203.0.8/32</tspan><tspan x="522" dy="30.4">Linux TUN / Windows Wintun</tspan><tspan x="522" dy="30.4">没有 TCP/UDP 端口；交付 IP 包</tspan></text>
+</g>
+<g id="b-tun" class="node" data-layer="inner"><title>虚拟网卡 ictp0 · Linux TUN / Windows Wintun；本机配置 IP：10.203.0.9/32；同时安装专属虚拟网段路由；Agent 把解密得到的原始 IP 包写入 TUN，内核接着处理；Agent ↔ TUN 是本机文件/驱动接口读写，不是新开一个网络端口</title>
+<rect x="2160" y="1065" width="790" height="155" rx="16" fill="#edf7ef" stroke="#b4d7bf" stroke-width="2"/>
+<text x="2182" y="1100" font-size="25" fill="#243b4b" font-weight="650"><tspan x="2182" dy="0">虚拟网卡 ictp0 · Linux TUN / Windows Wintun</tspan></text>
+<text x="2182" y="1138" font-size="20" fill="#526c78" font-weight="400"><tspan x="2182" dy="0">本机配置 IP：10.203.0.9/32；同时安装专属虚拟网段路由</tspan><tspan x="2182" dy="30.4">Agent 把解密得到的原始 IP 包写入 TUN，内核接着处理</tspan><tspan x="2182" dy="30.4">Agent ↔ TUN 是本机文件/驱动接口读写，不是新开一个网络端口</tspan></text>
+</g>
+<g data-layer="inner" class="connection"><path d="M675 995 V1065" fill="none" stroke="#087d68" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#green)"/>
+</g>
+<g data-layer="inner" class="connection"><path d="M2560 1065 V995" fill="none" stroke="#087d68" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#green)"/>
+</g>
+<g id="a-go-agent" class="node" data-layer="tunnel"><title>组网 Agent · Go；wireguard-go：读出内层包；目标 .9 → B 的 WireGuard 公钥；WireGuard 加密 / 封装；优先直连；失败需中继适配</title>
+<rect x="500" y="1290" width="350" height="190" rx="16" fill="#eef3fc" stroke="#b6c9e8" stroke-width="2"/>
+<text x="522" y="1325" font-size="25" fill="#243b4b" font-weight="650"><tspan x="522" dy="0">组网 Agent · Go</tspan></text>
+<text x="522" y="1363" font-size="20" fill="#526c78" font-weight="400"><tspan x="522" dy="0">wireguard-go：读出内层包</tspan><tspan x="522" dy="30.4">目标 .9 → B 的 WireGuard 公钥</tspan><tspan x="522" dy="30.4">WireGuard 加密 / 封装</tspan><tspan x="522" dy="30.4">优先直连；失败需中继适配</tspan></text>
+</g>
+<g id="b-go-agent" class="node" data-layer="tunnel"><title>组网 Agent · Go + wireguard-go；用 WireGuard 会话验证数据、校验序号并解密，取得原始 IP 包；检查发送者密钥及 AllowedIPs：A 只获准使用 10.203.0.8/32；协议内部完成密钥与 AEAD 校验；不为每个包重新验一次成员签名；去掉外层后写入 TUN；应用层任务和块校验在上方业务服务完成</title>
+<rect x="2160" y="1290" width="790" height="190" rx="16" fill="#eef3fc" stroke="#b6c9e8" stroke-width="2"/>
+<text x="2182" y="1325" font-size="25" fill="#243b4b" font-weight="650"><tspan x="2182" dy="0">组网 Agent · Go + wireguard-go</tspan></text>
+<text x="2182" y="1363" font-size="20" fill="#526c78" font-weight="400"><tspan x="2182" dy="0">用 WireGuard 会话验证数据、校验序号并解密，取得原始 IP 包</tspan><tspan x="2182" dy="30.4">检查发送者密钥及 AllowedIPs：A 只获准使用 10.203.0.8/32</tspan><tspan x="2182" dy="30.4">协议内部完成密钥与 AEAD 校验；不为每个包重新验一次成员签名</tspan><tspan x="2182" dy="30.4">去掉外层后写入 TUN；应用层任务和块校验在上方业务服务完成</tspan></text>
+</g>
+<g data-layer="inner" class="connection"><path d="M675 1220 V1290" fill="none" stroke="#087d68" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#green)"/>
+</g>
+<g data-layer="inner" class="connection"><path d="M2560 1290 V1220" fill="none" stroke="#087d68" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#green)"/>
+</g>
+<g id="local-rpc" class="node" data-layer="control"><title>本机控制接口；Node.js ↔ Go Agent；预计本机 HTTP/JSON；127.0.0.1 随机端口；鉴权、状态、端点设置；不是文件数据的必经路</title>
+<rect x="160" y="1120" width="290" height="240" rx="16" fill="#eef3fc" stroke="#b6c9e8" stroke-width="2"/>
+<text x="182" y="1155" font-size="25" fill="#243b4b" font-weight="650"><tspan x="182" dy="0">本机控制接口</tspan></text>
+<text x="182" y="1193" font-size="20" fill="#526c78" font-weight="400"><tspan x="182" dy="0">Node.js ↔ Go Agent</tspan><tspan x="182" dy="30.4">预计本机 HTTP/JSON</tspan><tspan x="182" dy="30.4">127.0.0.1 随机端口</tspan><tspan x="182" dy="30.4">鉴权、状态、端点设置</tspan><tspan x="182" dy="30.4">不是文件数据的必经路</tspan></text>
+</g>
+<g data-layer="control" class="connection"><path d="M450 1320 H500" fill="none" stroke="#426ac0" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 8" marker-end="url(#blue)" marker-start="url(#blue-start)"/>
+</g>
+<text x="175" y="1440" font-size="20" fill="#a76d36" font-weight="400"><tspan x="175" dy="0">源站返回的数据沿左侧橙线</tspan><tspan x="175" dy="30.4">直接回到下载 socket，</tspan><tspan x="175" dy="30.4">不会先经过虚拟网卡。</tspan></text>
+<text x="175" y="1570" font-size="18" fill="#607583" font-weight="400"><tspan x="175" dy="0">业务与网络 Agent 可分进程，</tspan><tspan x="175" dy="27.36">文件数据经内核/TUN 连接；</tspan><tspan x="175" dy="27.36">不是所有字节都走控制 RPC。</tspan></text>
+<g id="a-udp-socket" class="node" data-layer="tunnel"><title>③ 隧道 UDP socket；本地绑定 UDP 51820（示例）；内核选择源 IP 192.168.1.10</title>
+<rect x="500" y="1555" width="350" height="135" rx="16" fill="#eef3fc" stroke="#b6c9e8" stroke-width="2"/>
+<text x="522" y="1590" font-size="25" fill="#243b4b" font-weight="650"><tspan x="522" dy="0">③ 隧道 UDP socket</tspan></text>
+<text x="522" y="1628" font-size="20" fill="#526c78" font-weight="400"><tspan x="522" dy="0">本地绑定 UDP 51820（示例）</tspan><tspan x="522" dy="30.4">内核选择源 IP 192.168.1.10</tspan></text>
+</g>
+<g id="b-udp-socket" class="node" data-layer="tunnel"><title>B 的内核 UDP 分发 · 隧道端口 51820（示例）；收到目标 192.168.50.20:51820 的 UDP 数据，交给 Go Agent；这个端口与业务监听 TCP 8788、源站 TCP 443 不是一个端口</title>
+<rect x="2160" y="1555" width="790" height="135" rx="16" fill="#eef3fc" stroke="#b6c9e8" stroke-width="2"/>
+<text x="2182" y="1590" font-size="25" fill="#243b4b" font-weight="650"><tspan x="2182" dy="0">B 的内核 UDP 分发 · 隧道端口 51820（示例）</tspan></text>
+<text x="2182" y="1628" font-size="20" fill="#526c78" font-weight="400"><tspan x="2182" dy="0">收到目标 192.168.50.20:51820 的 UDP 数据，交给 Go Agent</tspan><tspan x="2182" dy="30.4">这个端口与业务监听 TCP 8788、源站 TCP 443 不是一个端口</tspan></text>
+</g>
+<g data-layer="tunnel" class="connection"><path d="M675 1480 V1555" fill="none" stroke="#087d68" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#green)"/>
+</g>
+<g data-layer="tunnel" class="connection"><path d="M2560 1555 V1480" fill="none" stroke="#087d68" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#green)"/>
+</g>
+<g id="a-physical" class="node" data-layer="tunnel"><title>A 的物理网卡 · 以太网 / Wi-Fi；IP 192.168.1.10/24；网关 192.168.1.1；发给网关的 MAC；同一网卡承载多个 socket；网卡本身没有“一个专属 TCP 端口”</title>
+<rect x="90" y="1760" width="790" height="120" rx="16" fill="#eef3fc" stroke="#b6c9e8" stroke-width="2"/>
+<text x="112" y="1795" font-size="25" fill="#243b4b" font-weight="650"><tspan x="112" dy="0">A 的物理网卡 · 以太网 / Wi-Fi</tspan></text>
+<text x="112" y="1833" font-size="20" fill="#526c78" font-weight="400"><tspan x="112" dy="0">IP 192.168.1.10/24；网关 192.168.1.1；发给网关的 MAC</tspan><tspan x="112" dy="30.4">同一网卡承载多个 socket；网卡本身没有“一个专属 TCP 端口”</tspan></text>
+</g>
+<g id="b-physical" class="node" data-layer="tunnel"><title>B 的物理网卡 · 以太网 / Wi-Fi；IP 192.168.50.20/24；网关 192.168.50.1；网卡收帧 → 内核 IP/UDP → Agent；每一跳的 MAC 不同</title>
+<rect x="2160" y="1760" width="790" height="120" rx="16" fill="#eef3fc" stroke="#b6c9e8" stroke-width="2"/>
+<text x="2182" y="1795" font-size="25" fill="#243b4b" font-weight="650"><tspan x="2182" dy="0">B 的物理网卡 · 以太网 / Wi-Fi</tspan></text>
+<text x="2182" y="1833" font-size="20" fill="#526c78" font-weight="400"><tspan x="2182" dy="0">IP 192.168.50.20/24；网关 192.168.50.1</tspan><tspan x="2182" dy="30.4">网卡收帧 → 内核 IP/UDP → Agent；每一跳的 MAC 不同</tspan></text>
+</g>
+<g data-layer="tunnel" class="connection"><path d="M675 1690 V1760" fill="none" stroke="#087d68" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#green)"/>
+</g>
+<g data-layer="tunnel" class="connection"><path d="M2560 1760 V1690" fill="none" stroke="#087d68" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#green)"/>
+</g>
+<g data-layer="download" class="connection"><path d="M130 1760 V1028 H280 V995" fill="none" stroke="#c47732" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#orange)"/>
+</g>
+<g id="a-router" class="node" data-layer="tunnel"><title>A 家的路由器 / NAT · 203.0.113.8；下载 TCP：192.168.1.10:53124 ↔ 公网 :62001 ↔ 源站 :443；隧道 UDP：192.168.1.10:51820 ↔ 公网 :62002 ↔ B :53002；NAT 改外层实际地址/端口，不读取加密的内层 10.203.0.x；实际 NAT 端口由设备与网络决定；表中数字仅举例</title>
+<rect x="90" y="2040" width="790" height="190" rx="16" fill="#f1f4fa" stroke="#b8cae4" stroke-width="2"/>
+<text x="112" y="2075" font-size="25" fill="#243b4b" font-weight="650"><tspan x="112" dy="0">A 家的路由器 / NAT · 203.0.113.8</tspan></text>
+<text x="112" y="2113" font-size="20" fill="#526c78" font-weight="400"><tspan x="112" dy="0">下载 TCP：192.168.1.10:53124 ↔ 公网 :62001 ↔ 源站 :443</tspan><tspan x="112" dy="30.4">隧道 UDP：192.168.1.10:51820 ↔ 公网 :62002 ↔ B :53002</tspan><tspan x="112" dy="30.4">NAT 改外层实际地址/端口，不读取加密的内层 10.203.0.x</tspan><tspan x="112" dy="30.4">实际 NAT 端口由设备与网络决定；表中数字仅举例</tspan></text>
+</g>
+<g id="b-router" class="node" data-layer="tunnel"><title>B 家的路由器 / NAT · 198.51.100.9；选中的隧道映射：公网 UDP :53002 ↔ 192.168.50.20:51820；有有效 NAT/防火墙许可时，外层 UDP 才能送进 B 的网卡；映射由实际试连建立/验证；“知道公网端点”不等于打洞成功；直连路径不可用时，切换为另行适配的加密数据报中继</title>
+<rect x="2160" y="2040" width="790" height="190" rx="16" fill="#f1f4fa" stroke="#b8cae4" stroke-width="2"/>
+<text x="2182" y="2075" font-size="25" fill="#243b4b" font-weight="650"><tspan x="2182" dy="0">B 家的路由器 / NAT · 198.51.100.9</tspan></text>
+<text x="2182" y="2113" font-size="20" fill="#526c78" font-weight="400"><tspan x="2182" dy="0">选中的隧道映射：公网 UDP :53002 ↔ 192.168.50.20:51820</tspan><tspan x="2182" dy="30.4">有有效 NAT/防火墙许可时，外层 UDP 才能送进 B 的网卡</tspan><tspan x="2182" dy="30.4">映射由实际试连建立/验证；“知道公网端点”不等于打洞成功</tspan><tspan x="2182" dy="30.4">直连路径不可用时，切换为另行适配的加密数据报中继</tspan></text>
+</g>
+<g data-layer="tunnel" class="connection"><path d="M675 1880 V2040" fill="none" stroke="#087d68" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#green)"/>
+</g>
+<g data-layer="tunnel" class="connection"><path d="M2560 2040 V1880" fill="none" stroke="#087d68" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#green)"/>
+</g>
+<g data-layer="download" class="connection"><path d="M280 2040 V1880" fill="none" stroke="#c47732" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#orange)"/>
+</g>
+<g data-layer="download" class="connection"><path d="M880 195 H945 V2080 H880" fill="none" stroke="#c47732" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#orange)"/>
+</g>
+<text x="958" y="1880" font-size="18" fill="#a76d36" font-weight="400"><tspan x="958" dy="0">源站 HTTPS 返回 / TCP 连接①</tspan></text>
+<g id="member-directory" class="node" data-layer="control"><title>私网与身份映射 · 不等于物理可达；网络 net-demo：10.203.0.8 → A 的身份 / WireGuard 公钥；网络 net-demo：10.203.0.9 → B 的身份 / WireGuard 公钥；控制身份预计用 Ed25519；签名绑定 WireGuard 的 X25519 公钥；客户端安装地址和 AllowedIPs/路由；验证实际连接后才可传输</title>
+<rect x="1040" y="330" width="920" height="190" rx="16" fill="#eef3fc" stroke="#b6c9e8" stroke-width="2"/>
+<text x="1062" y="365" font-size="25" fill="#243b4b" font-weight="650"><tspan x="1062" dy="0">私网与身份映射 · 不等于物理可达</tspan></text>
+<text x="1062" y="403" font-size="20" fill="#526c78" font-weight="400"><tspan x="1062" dy="0">网络 net-demo：10.203.0.8 → A 的身份 / WireGuard 公钥</tspan><tspan x="1062" dy="30.4">网络 net-demo：10.203.0.9 → B 的身份 / WireGuard 公钥</tspan><tspan x="1062" dy="30.4">控制身份预计用 Ed25519；签名绑定 WireGuard 的 X25519 公钥</tspan><tspan x="1062" dy="30.4">客户端安装地址和 AllowedIPs/路由；验证实际连接后才可传输</tspan></text>
+</g>
+<g data-layer="control" class="connection"><path d="M1040 205 H990 V1390 H850" fill="none" stroke="#426ac0" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="9 9" marker-end="url(#blue)" marker-start="url(#blue-start)"/>
+</g>
+<g data-layer="control" class="connection"><path d="M1960 205 H2050 V1390 H2160" fill="none" stroke="#426ac0" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="9 9" marker-end="url(#blue)" marker-start="url(#blue-start)"/>
+</g>
+<text x="1050" y="566" font-size="18" fill="#426ac0" font-weight="400"><tspan x="1050" dy="0">蓝色虚线是逻辑控制连接，也走各自物理网卡；为清晰省略其底层路径。</tspan></text>
+<g id="inner-packet" class="node" data-layer="inner"><title>内层包：A 的业务 TCP/IP 连接②；IPv4 源地址：10.203.0.8；目标地址：10.203.0.9；TCP 源端口：51000（A 临时端口）；目标端口：8788（B 监听）；TCP 载荷：文件字节的一部分；TCP 负责连接内的排序与重传；应用文件块、TCP 段、内层 IP 包、隧道 UDP 包不是一一对应；从 A 的 TUN 读出 → 被加密传输 → 在 B 的 TUN 注入；源站 TCP 已在 A 结束；这里是 A 把读出的字节写入新连接</title>
+<rect x="1040" y="640" width="920" height="290" rx="16" fill="#edf7ef" stroke="#b4d7bf" stroke-width="2"/>
+<text x="1062" y="675" font-size="25" fill="#243b4b" font-weight="650"><tspan x="1062" dy="0">内层包：A 的业务 TCP/IP 连接②</tspan></text>
+<text x="1062" y="713" font-size="20" fill="#526c78" font-weight="400"><tspan x="1062" dy="0">IPv4 源地址：10.203.0.8；目标地址：10.203.0.9</tspan><tspan x="1062" dy="30.4">TCP 源端口：51000（A 临时端口）；目标端口：8788（B 监听）</tspan><tspan x="1062" dy="30.4">TCP 载荷：文件字节的一部分；TCP 负责连接内的排序与重传</tspan><tspan x="1062" dy="30.4">应用文件块、TCP 段、内层 IP 包、隧道 UDP 包不是一一对应</tspan><tspan x="1062" dy="30.4">从 A 的 TUN 读出 → 被加密传输 → 在 B 的 TUN 注入</tspan><tspan x="1062" dy="30.4">源站 TCP 已在 A 结束；这里是 A 把读出的字节写入新连接</tspan></text>
+</g>
+<g id="outer-packet" class="node" data-layer="tunnel"><title>外层包：WireGuard 加密数据，通过 UDP socket③ 搬运；A 物理网卡发出：192.168.1.10:51820 → 198.51.100.9:53002；NAT 后公网看到：203.0.113.8:62002 → 198.51.100.9:53002；B 路由器还原目标：192.168.50.20:51820 → B 的 UDP socket；载荷：WireGuard 数据头 + 加密后的原始 IP 包 + 认证信息；WireGuard 使用自身协议：密钥握手、AEAD、序号与重放保护；以太网/Wi-Fi 帧只是每段链路的外壳；不会把 A 的 MAC 送到 B；Peer 公网地址与控制/中继地址走物理路由，避免隧道套回自身</title>
+<rect x="1040" y="1020" width="920" height="345" rx="16" fill="#eef3fc" stroke="#b6c9e8" stroke-width="2"/>
+<text x="1062" y="1055" font-size="25" fill="#243b4b" font-weight="650"><tspan x="1062" dy="0">外层包：WireGuard 加密数据，通过 UDP socket③ 搬运</tspan></text>
+<text x="1062" y="1093" font-size="20" fill="#526c78" font-weight="400"><tspan x="1062" dy="0">A 物理网卡发出：192.168.1.10:51820 → 198.51.100.9:53002</tspan><tspan x="1062" dy="30.4">NAT 后公网看到：203.0.113.8:62002 → 198.51.100.9:53002</tspan><tspan x="1062" dy="30.4">B 路由器还原目标：192.168.50.20:51820 → B 的 UDP socket</tspan><tspan x="1062" dy="30.4">载荷：WireGuard 数据头 + 加密后的原始 IP 包 + 认证信息</tspan><tspan x="1062" dy="30.4">WireGuard 使用自身协议：密钥握手、AEAD、序号与重放保护</tspan><tspan x="1062" dy="30.4">以太网/Wi-Fi 帧只是每段链路的外壳；不会把 A 的 MAC 送到 B</tspan><tspan x="1062" dy="30.4">Peer 公网地址与控制/中继地址走物理路由，避免隧道套回自身</tspan></text>
+</g>
+<g id="technology" class="node" data-layer="neutral"><title>预计技术组合 · 初期不要求用户另装 Tailscale；业务下载/聚合：现有 JavaScript / Node.js → 预计 TypeScript；公网控制：TypeScript + Fastify + @fastify/websocket；SQLite；组网 Agent：Go + wireguard-go；Linux TUN / Windows Wintun；候选探测：Go / pion-stun 同一 UDP 端口；实际 WireGuard 试连验证；自建后备中继：Go + WebSocket/TLS，转发原始 WireGuard 密文；TLS 入口：Caddy；部署：Docker Compose / Linux systemd；Tailscale/Headscale 为复用备选；WebRTC/libp2p/coturn 为另一条路线；上述新增技术均待依赖验证；现有程序仍是可达 HTTP 地址模式</title>
+<rect x="1040" y="1450" width="920" height="395" rx="16" fill="#fff" stroke="#bfcfc7" stroke-width="2"/>
+<text x="1062" y="1485" font-size="25" fill="#243b4b" font-weight="650"><tspan x="1062" dy="0">预计技术组合 · 初期不要求用户另装 Tailscale</tspan></text>
+<text x="1062" y="1523" font-size="20" fill="#526c78" font-weight="400"><tspan x="1062" dy="0">业务下载/聚合：现有 JavaScript / Node.js → 预计 TypeScript</tspan><tspan x="1062" dy="30.4">公网控制：TypeScript + Fastify + @fastify/websocket；SQLite</tspan><tspan x="1062" dy="30.4">组网 Agent：Go + wireguard-go；Linux TUN / Windows Wintun</tspan><tspan x="1062" dy="30.4">候选探测：Go / pion-stun 同一 UDP 端口；实际 WireGuard 试连验证</tspan><tspan x="1062" dy="30.4">自建后备中继：Go + WebSocket/TLS，转发原始 WireGuard 密文</tspan><tspan x="1062" dy="30.4">TLS 入口：Caddy；部署：Docker Compose / Linux systemd</tspan><tspan x="1062" dy="30.4">Tailscale/Headscale 为复用备选；WebRTC/libp2p/coturn 为另一条路线</tspan><tspan x="1062" dy="30.4">上述新增技术均待依赖验证；现有程序仍是可达 HTTP 地址模式</tspan></text>
+</g>
+<g id="stun-service" class="node" data-layer="control"><title>候选探测 · STUN / UDP 3478（服务端选型待验证）；从实际数据 UDP 端口探测；观测端点不等于直连成功，仍需认证试连</title>
+<rect x="1040" y="1880" width="920" height="115" rx="16" fill="#eef3fc" stroke="#b6c9e8" stroke-width="2"/>
+<text x="1062" y="1915" font-size="25" fill="#243b4b" font-weight="650"><tspan x="1062" dy="0">候选探测 · STUN / UDP 3478（服务端选型待验证）</tspan></text>
+<text x="1062" y="1953" font-size="20" fill="#526c78" font-weight="400"><tspan x="1062" dy="0">从实际数据 UDP 端口探测；观测端点不等于直连成功，仍需认证试连</tspan></text>
+</g>
+<g id="internet-direct" class="node" data-layer="tunnel"><title>互联网 · 优先选择已验证的点对点 UDP 路径；A 公网 203.0.113.8:62002 → B 公网 198.51.100.9:53002；公网不替你路由 10.203.0.9；它只处理外层实际可达端点；业务 TCP 回应/ACK、WireGuard 握手与保活沿已许可路径双向交换</title>
+<rect x="1040" y="2050" width="920" height="165" rx="16" fill="#edf7ef" stroke="#b4d7bf" stroke-width="2"/>
+<text x="1062" y="2085" font-size="25" fill="#243b4b" font-weight="650"><tspan x="1062" dy="0">互联网 · 优先选择已验证的点对点 UDP 路径</tspan></text>
+<text x="1062" y="2123" font-size="20" fill="#526c78" font-weight="400"><tspan x="1062" dy="0">A 公网 203.0.113.8:62002 → B 公网 198.51.100.9:53002</tspan><tspan x="1062" dy="30.4">公网不替你路由 10.203.0.9；它只处理外层实际可达端点</tspan><tspan x="1062" dy="30.4">业务 TCP 回应/ACK、WireGuard 握手与保活沿已许可路径双向交换</tspan></text>
+</g>
+<g data-layer="tunnel" class="connection"><path d="M880 2130 H1040" fill="none" stroke="#087d68" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#green)" marker-start="url(#green-start)"/>
+</g>
+<g data-layer="tunnel" class="connection"><path d="M1960 2130 H2160" fill="none" stroke="#087d68" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#green)" marker-start="url(#green-start)"/>
+</g>
+<g id="fallback-relay" class="node" data-layer="relay"><title>直连失败的备选：自建 WireGuard 密文中继（待开发）；A、B 主动出站连接：Go relay.example:443 / TLS + WebSocket；适配层按已授权会话封装、转发 WireGuard 加密数据报边界；不是 WireGuard 原生 TCP 模式，也不是直接连接 coturn/TURN；中继不解密 WireGuard 内层包；消耗服务器上下行与出网配额</title>
+<rect x="1040" y="2345" width="920" height="215" rx="16" fill="#f5effb" stroke="#ceb7df" stroke-width="2"/>
+<text x="1062" y="2380" font-size="25" fill="#243b4b" font-weight="650"><tspan x="1062" dy="0">直连失败的备选：自建 WireGuard 密文中继（待开发）</tspan></text>
+<text x="1062" y="2418" font-size="20" fill="#526c78" font-weight="400"><tspan x="1062" dy="0">A、B 主动出站连接：Go relay.example:443 / TLS + WebSocket</tspan><tspan x="1062" dy="30.4">适配层按已授权会话封装、转发 WireGuard 加密数据报边界</tspan><tspan x="1062" dy="30.4">不是 WireGuard 原生 TCP 模式，也不是直接连接 coturn/TURN</tspan><tspan x="1062" dy="30.4">中继不解密 WireGuard 内层包；消耗服务器上下行与出网配额</tspan></text>
+</g>
+<g data-layer="relay" class="connection"><path d="M880 2180 H965 V2450 H1040" fill="none" stroke="#8d55b6" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="10 7" marker-end="url(#purple)" marker-start="url(#purple-start)"/>
+</g>
+<g data-layer="relay" class="connection"><path d="M1960 2450 H2075 V2180 H2160" fill="none" stroke="#8d55b6" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="10 7" marker-end="url(#purple)" marker-start="url(#purple-start)"/>
+</g>
+<text x="100" y="2370" font-size="22" fill="#526c78" font-weight="400"><tspan x="100" dy="0">端口属于协议栈里的 socket，不属于网卡。</tspan><tspan x="100" dy="33.44">53124 / 51000 / 51820 是三件不同的事。</tspan><tspan x="100" dy="33.44">隧道加密由成熟 WireGuard 实现负责，</tspan><tspan x="100" dy="33.44">不自己发明一套文件加密算法。</tspan></text>
+<text x="2180" y="2370" font-size="22" fill="#526c78" font-weight="400"><tspan x="2180" dy="0">B 的 Agent 负责隧道包验证和解密。</tspan><tspan x="2180" dy="33.44">B 的内核负责 IP/TCP 与端口投递。</tspan><tspan x="2180" dy="33.44">B 的业务程序负责文件块与落盘。</tspan><tspan x="2180" dy="33.44">三层职责不能互相替代。</tspan></text>
+<rect x="90" y="2645" width="2860" height="185" rx="16" fill="#fff" stroke="#d4dfd9" stroke-width="2"/>
+<text x="115" y="2682" font-size="23" fill="#243b4b" font-weight="650"><tspan x="115" dy="0">读图约定与边界</tspan></text>
+<text x="115" y="2723" font-size="19" fill="#607583" font-weight="400"><tspan x="115" dy="0">橙线 = 源站下载；绿线 = 原始业务 IP 包；蓝色系 = 控制 / 加密隧道；紫线 = 失败后的中继备选。主要箭头跟随文件数据方向，协议本身也有反向流量。</tspan><tspan x="115" dy="28.88">TUN 是本机 IP 包读写接口，无 socket 端口。应用流量只有命中虚拟网段路由才进入隧道；源站下载和公网控制通常仍走物理默认路由。</tspan><tspan x="115" dy="28.88">图中的 NAT 为一层家庭 NAT 示例；CGNAT/端点相关映射可能让直连失败。STUN 观察到端点不保证可直连；Windows/WSL/Docker 实际拓扑要另外确认。</tspan></text>
+</svg>

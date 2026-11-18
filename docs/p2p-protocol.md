@@ -2,6 +2,8 @@
 
 状态：**待实现的 `ictp-overlay/1` 协议草案**，不是当前 `/api/*`、`/peer/*` HTTP API 的实际行为。技术决策及语义以 [总体架构](p2p-architecture.md) 为准；字段冻结与依赖验证属于实现里程碑。
 
+适用范围更新：本文的 SDP、DTLS、ICE 和 TURN 消息对应早期 WebRTC 应用级备选。新的 WireGuard 系统私网目标见 [ADR 0001](adr/0001-wireguard-private-network.md)；需要另行冻结 WireGuard 公钥绑定、端点协商和密文数据报中继协议，不能直接使用本文信令代替。
+
 ## 1. 约定与标识
 
 所有控制文本使用 UTF-8 JSON；长度是 UTF-8 编码后的字节数。标识使用 ASCII，不信任显示名或客户端提供的物理地址作为身份。时间使用 UTC Unix 毫秒，期限以服务端签发时间和允许误差 60 秒检查；客户端本地单调时钟用于超时与测速。

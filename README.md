@@ -8,12 +8,15 @@
 
 计划增加公网协调服务、节点公钥身份、稳定虚拟 IP、自动打洞和加密中继回退，让 Agent 在没有额外 VPN 的情况下加入网络。**以下是待实现的设计，当前运行版本仍使用可达 HTTP 地址，不具备这些组网能力。**
 
+- **[一张完整大图：文件、socket、端口、网卡、Agent、NAT 与对端](docs/p2p-packet-map.html)**：可缩放、拖动、全屏，标明预计语言和框架；也提供 [独立 SVG](docs/p2p-packet-map.svg)。HTML 下载后用浏览器打开，GitHub 文件页显示源码。
+- [WireGuard 技术决策](docs/adr/0001-wireguard-private-network.md)：针对系统级私网，目标采用 Go + wireguard-go + TUN/Wintun；区分已有 Node.js 业务、预计控制框架、打洞和需新增的密文中继。此路线的验证顺序以 ADR 为准。
+
 - [总体架构与关键决策](docs/p2p-architecture.md)：控制与数据连接、虚拟 IP 的含义、保活与连接生命周期、测速调度及部署拓扑。
 - [交互式架构讲解 HTML](docs/p2p-explainer.html)：重点解释“怎么创建私有网络与 IP”和“A 按私网 IP 如何发给 B”，逐步对比程序内部寻址、虚拟网卡隧道，以及内层地址与外层实际传输；下载后双击打开，无需联网或安装依赖。GitHub 文件页显示源码，需下载 HTML 才能交互查看。
 - [协议与模块接口](docs/p2p-protocol.md)：注册认证、地址分配、信令、会话、分块传输、故障码与持久化。
 - [实施路线与验收标准](docs/p2p-roadmap.md)：按里程碑迁移现有代码，验证打洞、中继、恢复和流量约束。
 
-首阶段的虚拟 IP 仅在 ICTP2P 程序内部解析，不会自动成为操作系统网卡地址，不能直接供任意程序访问或 `ping`。系统级虚拟网卡作为后续可选能力。
+早期应用内 Overlay 方案只在程序内部解析虚拟 IP，不能直接供普通 socket 或 `ping` 使用。新的系统私网目标前移了虚拟网卡和路由工作，使用 WireGuard 路线；早期 WebRTC 协议保留为应用级备选，不与 WireGuard 直接混接。两条路线均未实现，现有运行能力仍为 HTTP 版。
 
 ## 本机体验
 
