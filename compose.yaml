@@ -1,0 +1,26 @@
+services:
+  coordinator:
+    build: .
+    command: ["coordinator", "--host", "0.0.0.0", "--advertise", "http://coordinator:8787", "--data", "/data", "--name", "Aggregation", "--no-download"]
+    environment:
+      ICTP_TOKEN: ${ICTP_TOKEN:?Set ICTP_TOKEN to a shared secret of at least 16 characters}
+    ports: ["127.0.0.1:8787:8787"]
+    volumes: ["home-data:/data"]
+  peer-a:
+    build: .
+    command: ["agent", "--host", "0.0.0.0", "--advertise", "http://peer-a:8788", "--coordinator", "http://coordinator:8787", "--data", "/data", "--name", "Peer-A", "--up-mbps", "50", "--down-mbps", "100"]
+    environment:
+      ICTP_TOKEN: ${ICTP_TOKEN:?Set ICTP_TOKEN}
+    volumes: ["peer-a-data:/data"]
+    depends_on: [coordinator]
+  peer-b:
+    build: .
+    command: ["agent", "--host", "0.0.0.0", "--advertise", "http://peer-b:8788", "--coordinator", "http://coordinator:8787", "--data", "/data", "--name", "Peer-B", "--up-mbps", "50", "--down-mbps", "100"]
+    environment:
+      ICTP_TOKEN: ${ICTP_TOKEN:?Set ICTP_TOKEN}
+    volumes: ["peer-b-data:/data"]
+    depends_on: [coordinator]
+volumes:
+  home-data:
+  peer-a-data:
+  peer-b-data:

@@ -1,0 +1,14 @@
+{
+  "name": "ictp2p",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Distributed downloads with directed measurements and capacity-aware peer routing",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/cli.js coordinator",
+    "agent": "node src/cli.js agent",
+    "test": "node --test --test-concurrency=1 test/*.test.js",
+    "demo": "node scripts/demo.js"
+  }
+}
