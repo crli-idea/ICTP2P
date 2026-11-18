@@ -88,4 +88,5 @@ $('nodes').addEventListener('click',async e => {
 });
 $('matrix-table').addEventListener('click',async e => {const button=e.target.closest('[data-from]');if (!button) return;const from=button.dataset.from,to=button.dataset.to,setting=state.linkSettings[from+'>'+to];const value=prompt('该方向的速率上限（Mbps）。输入 0 禁用；留空恢复为测速容量。',setting?.enabled === false ? '0':setting?.limitMbps ?? '');if (value === null) return;try {await api('/api/links',{from,to,enabled:Number(value)!==0 || value.trim()==='',limitMbps:value.trim()==='' ? null:Number(value)},'PATCH');await refresh();}catch(e) {notice(e.message);}});
 $('jobs').addEventListener('click',async e => {const button=e.target.closest('[data-cancel]');if (!button) return;try {await api(`/api/jobs/${button.dataset.cancel}/cancel`,{});await refresh();}catch(e) {notice(e.message);}});
+window.addEventListener('resize',() => {if (state) renderGraph(state.nodes,state.preview,$('sink').value || state.homeId);});
 await refresh();setInterval(refresh,2000);
