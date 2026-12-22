@@ -1,0 +1,251 @@
+--- a/hscontrol/types/common.go
++++ b/hscontrol/types/common.go
+@@ -258,6 +258,8 @@
+ // have a single canonical instance even when stored in caches that
+ // internally copy values.
+ type AuthRequest struct {
++	RegisteredAt time.Time
++
+ 	// regData holds the caller's registration payload until PrepareForCache
+ 	// replaces it with owned serialized data and releases the original pointer.
+ 	regData *RegistrationData
+@@ -305,7 +307,8 @@
+ // must not mutate it until preparation finishes.
+ func NewRegisterAuthRequest(data *RegistrationData) *AuthRequest {
+ 	return &AuthRequest{
+-		regData:  data,
++		RegisteredAt: time.Now(),
++		regData:      data,
+ 		finished: make(chan AuthVerdict, 1),
+ 		closed:   &atomic.Bool{},
+ 	}
+--- a/hscontrol/state/state.go
++++ b/hscontrol/state/state.go
+@@ -118,6 +118,8 @@
+ // ErrRegistrationExpired is returned when a registration has expired.
+ var ErrRegistrationExpired = errors.New("registration expired")
+ 
++var ErrRegistrationRejected = errors.New("device registration rejected")
++
+ // ErrAuthCacheFull is returned when pending authentication has reached capacity.
+ var ErrAuthCacheFull = errors.New("authentication capacity reached; retry later")
+ 
+@@ -175,6 +177,7 @@
+ 	// Admission preserves unexpired entries at capacity. Expiry resolves the
+ 	// verdict with ErrRegistrationExpired so waiting goroutines wake.
+ 	authCache               *expirable.LRU[types.AuthID, *types.AuthRequest]
++	rejectedDevices *expirable.LRU[types.AuthID, key.MachinePublic]
+ 	authCacheMu             sync.Mutex
+ 	authCacheMaxEntries     int
+ 	authCacheClosed         bool
+@@ -392,6 +395,11 @@
+ 	}
+ 
+ 	// Last: NewLRU starts the TTL sweeper goroutine, which only Close stops.
++	// Retain only rejected IDs and their machine bindings. A retry of the
++	// same request cannot create a new prompt or occupy a pending slot.
++	s.rejectedDevices = expirable.NewLRU[types.AuthID, key.MachinePublic](
++		cacheMaxEntries, nil, cacheExpiration,
++	)
+ 	s.authCache = expirable.NewLRU[types.AuthID, *types.AuthRequest](
+ 		cacheMaxEntries+authCacheSSHReserve,
+ 		func(_ types.AuthID, rn *types.AuthRequest) {
+@@ -424,6 +432,7 @@
+ 	// would never expire and its WaitForAuth caller would hang.
+ 	s.authCache.Purge()
+ 	s.authCache.Close()
++	s.rejectedDevices.Close()
+ 
+ 	err := s.db.Close()
+ 	if err != nil {
+@@ -1711,6 +1720,72 @@
+ // DeletePreAuthKey permanently deletes a pre-authentication key.
+ func (s *State) DeletePreAuthKey(id uint64) error {
+ 	return s.db.DeletePreAuthKey(id)
++}
++
++type PendingDevice struct {
++	AuthID    types.AuthID `json:"authId"`
++	Hostname  string       `json:"hostname"`
++	OS        string       `json:"os"`
++	Tags      []string     `json:"tags,omitempty"`
++	CreatedAt time.Time    `json:"createdAt"`
++	ExpiresAt time.Time    `json:"expiresAt"`
++}
++
++func (s *State) PendingDevices() []PendingDevice {
++	ttl := s.cfg.Tuning.RegisterCacheExpiration
++	if ttl == 0 {
++		ttl = registerCacheExpiration
++	}
++
++	ids := s.authCache.Keys()
++	devices := make([]PendingDevice, 0, len(ids))
++	for _, id := range ids {
++		entry, found := s.GetAuthCacheEntry(id)
++		if !found || !entry.IsRegistration() || entry.IsFinished() {
++			continue
++		}
++
++		payload := entry.RegistrationData()
++		device := PendingDevice{
++			AuthID:    id,
++			Hostname:  payload.Hostname,
++			CreatedAt: entry.RegisteredAt,
++			ExpiresAt: entry.RegisteredAt.Add(ttl),
++		}
++		if payload.Hostinfo != nil {
++			device.OS = payload.Hostinfo.OS
++			device.Tags = payload.Hostinfo.RequestTags
++		}
++
++		devices = append(devices, device)
++	}
++
++	return devices
++}
++
++func (s *State) DeviceRejected(id types.AuthID, machineKey key.MachinePublic) bool {
++	machine, found := s.rejectedDevices.Peek(id)
++	return found && machine == machineKey
++}
++
++func (s *State) RejectDevice(id types.AuthID) error {
++	entry, ok := s.GetAuthCacheEntry(id)
++	if !ok || !entry.IsRegistration() {
++		return ErrAuthRequestFinished
++	}
++
++	machineKey := entry.RegistrationData().MachineKey
++	defer s.lockRegistration(machineKey)()
++
++	if active, ok := s.GetAuthCacheEntry(id); !ok || active != entry || entry.IsFinished() {
++		return ErrAuthRequestFinished
++	}
++
++	s.rejectedDevices.Add(id, machineKey)
++	entry.FinishAuth(types.AuthVerdict{Err: ErrRegistrationRejected})
++	s.DeleteAuthCacheEntry(id)
++
++	return nil
+ }
+ 
+ // GetAuthCacheEntry retrieves a pending auth request from the cache.
+@@ -2393,7 +2468,7 @@
+ 
+ 	// Get the registration entry from cache
+ 	regEntry, ok := s.GetAuthCacheEntry(authID)
+-	if !ok {
++	if !ok || !regEntry.IsRegistration() || regEntry.IsFinished() {
+ 		return types.NodeView{}, change.Change{}, hsdb.ErrNodeNotFoundRegistrationCache
+ 	}
+ 
+@@ -2423,6 +2498,11 @@
+ 	// Serialise registration for this machine so concurrent auth callbacks
+ 	// resolve to a single node rather than racing the find-then-create section.
+ 	defer s.lockRegistration(machineKey)()
++
++	active, found := s.GetAuthCacheEntry(authID)
++	if !found || active != regEntry || regEntry.IsFinished() {
++		return types.NodeView{}, change.Change{}, hsdb.ErrNodeNotFoundRegistrationCache
++	}
+ 
+ 	all := s.nodeStore.GetNodesByMachineKeyAllUsers(machineKey)
+ 
+--- a/hscontrol/app.go
++++ b/hscontrol/app.go
+@@ -4,6 +4,8 @@
+ 	"bytes"
+ 	"context"
+ 	"crypto/tls"
++	"embed"
++	"encoding/json"
+ 	"errors"
+ 	"fmt"
+ 	"io"
+@@ -541,6 +543,9 @@
+ 	})
+ }
+ 
++//go:embed console
++var consoleAssets embed.FS
++
+ func (h *Headscale) createRouter(grpcMux *grpcRuntime.ServeMux) *chi.Mux {
+ 	r := chi.NewRouter()
+ 	r.Use(metrics.Collector(metrics.CollectorOpts{
+@@ -571,6 +576,10 @@
+ 	r.Get("/health", h.HealthHandler)
+ 	r.Get("/version", h.VersionHandler)
+ 	r.Get("/key", h.KeyHandler)
++	r.Get("/console", func(w http.ResponseWriter, req *http.Request) {
++		http.Redirect(w, req, "/console/", http.StatusFound)
++	})
++	r.Get("/console/*", h.consoleHandler())
+ 	r.Get("/register/{auth_id}", h.authProvider.RegisterHandler)
+ 	r.Get("/auth/{auth_id}", h.authProvider.AuthHandler)
+ 
+@@ -599,6 +608,29 @@
+ 
+ 	r.Route("/api", func(r chi.Router) {
+ 		r.Use(h.httpAuthenticationMiddleware)
++		r.Get("/v1/auth/pending", func(w http.ResponseWriter, _ *http.Request) {
++			w.Header().Set("Content-Type", "application/json")
++			w.Header().Set("Cache-Control", "no-store")
++			_ = json.NewEncoder(w).Encode(map[string]any{
++				"requests": h.state.PendingDevices(),
++			})
++		})
++		r.Post("/v1/auth/pending/reject", func(w http.ResponseWriter, req *http.Request) {
++			var body struct {
++				AuthID string `json:"authId"`
++			}
++			reader := http.MaxBytesReader(w, req.Body, 1024)
++			if err := json.NewDecoder(reader).Decode(&body); err != nil {
++				http.Error(w, "invalid request", http.StatusBadRequest)
++				return
++			}
++			id, err := types.AuthIDFromString(body.AuthID)
++			if err != nil || h.state.RejectDevice(id) != nil {
++				http.Error(w, "no pending registration", http.StatusNotFound)
++				return
++			}
++			w.WriteHeader(http.StatusNoContent)
++		})
+ 		r.HandleFunc("/v1/*", grpcMux.ServeHTTP)
+ 	})
+ 	// Ping response endpoint: receives HEAD from clients responding
+--- a/hscontrol/auth.go
++++ b/hscontrol/auth.go
+@@ -383,6 +383,10 @@
+ 			}
+ 		}
+ 
++		if errors.Is(verdict.Err, state.ErrRegistrationRejected) || h.state.DeviceRejected(followupReg, regData.MachineKey) {
++			return &tailcfg.RegisterResponse{Error: state.ErrRegistrationRejected.Error()}, nil
++		}
++
+ 		h.state.DeleteAuthCacheEntry(followupReg)
+ 
+ 		if verdict.Accept() {
+@@ -393,6 +397,10 @@
+ 
+ 			return nodeToRegisterResponse(verdict.Node), nil
+ 		}
++	}
++
++	if h.state.DeviceRejected(followupReg, regData.MachineKey) {
++		return &tailcfg.RegisterResponse{Error: state.ErrRegistrationRejected.Error()}, nil
+ 	}
+ 
+ 	// if the follow-up registration isn't found anymore, instruct the client to try a new registration
+--- a/hscontrol/types/version.go
++++ b/hscontrol/types/version.go
+@@ -42,7 +42,7 @@
+ 
+ var GetVersionInfo = sync.OnceValue(func() *VersionInfo {
+ 	info := &VersionInfo{
+-		Version:   "dev",
++		Version:   "v0.29.8+ictp.2",
+ 		Commit:    "unknown",
+ 		BuildTime: "unknown",
+ 		Go: GoInfo{

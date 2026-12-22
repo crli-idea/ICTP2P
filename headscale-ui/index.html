@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>组网管理 · ICTP2P</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header><div class="wrap top">
+    <div class="brand"><span class="logo" aria-hidden="true"></span>ICTP2P</div>
+    <span class="sub">组网管理</span>
+    <a href="/admin/" target="_blank" rel="noopener noreferrer">完整后台 ↗</a>
+    <button id="logout" hidden>退出</button>
+  </div></header>
+  <main class="wrap">
+    <section id="login">
+      <div class="intro">
+        <div class="network" aria-hidden="true"><i></i><i></i><i></i><b></b></div>
+        <h1>连接你的私有网络</h1>
+        <p>审批新设备，管理虚拟 IP 和入网密钥</p>
+        <div class="server"><span id="health">正在检查</span><code id="host"></code></div>
+      </div>
+      <form id="auth">
+        <h2>登录 Headscale</h2>
+        <p id="pending" hidden></p>
+        <label for="token">管理员 API 密钥</label>
+        <input id="token" type="password" autocomplete="off" placeholder="粘贴 API 密钥" required>
+        <small>密钥仅在本页使用，刷新或关闭页面后自动清除。</small>
+        <button class="primary">登录</button>
+        <details><summary>如何获取密钥？</summary>
+          <p>通过 SSH 登录服务器后执行以下命令，生成有效期 1 小时的管理密钥。</p>
+          <code>podman exec headscale headscale apikeys create --expiration 1h</code>
+        </details>
+      </form>
+    </section>
+    <section id="dashboard" hidden>
+      <div class="bar">
+        <div><h1>网络概览</h1><small id="updated"></small></div>
+        <button id="refresh">刷新</button>
+      </div>
+      <div class="metrics">
+        <div>在线设备<strong id="online"></strong></div>
+        <div>全部设备<strong id="total"></strong></div>
+        <div>用户<strong id="members"></strong></div>
+        <div>有效入网密钥<strong id="valid"></strong></div>
+      </div>
+      <section class="panel inbox" aria-labelledby="inbox-title">
+        <div class="inbox-heading">
+          <h2 id="inbox-title">待审批 <span id="request-count" aria-live="polite">…</span></h2>
+          <small id="sync-state">正在检查入网申请</small>
+        </div>
+        <div id="requests"></div>
+        <details id="instructions">
+          <summary>如何让新设备出现在这里？</summary>
+          <p>在新设备安装 Tailscale 并运行下方命令，保持命令运行。在本页核对设备名和请求编号末 6 位，再选择所属用户并允许加入。</p>
+          <div class="command-row">
+            <code id="join-command"></code>
+            <button id="copy-command" type="button">复制命令</button>
+          </div>
+        </details>
+      </section>
+      <section class="panel">
+        <nav aria-label="网络管理">
+          <button data-view="nodes" aria-pressed="true">设备</button>
+          <button data-view="users" aria-pressed="false">用户</button>
+          <button data-view="keys" aria-pressed="false">入网密钥</button>
+        </nav>
+        <div class="tools">
+          <input type="search" id="filter" aria-label="搜索列表" placeholder="搜索设备或 IP">
+          <button id="join">链接 / 扫码</button>
+          <button class="primary" id="add">添加设备</button>
+        </div>
+        <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+        <p id="empty"></p>
+      </section>
+    </section>
+    <p role="status" id="status"></p>
+  </main>
+  <dialog aria-labelledby="title">
+    <form id="editor">
+      <h2 id="title"></h2>
+      <div id="fields"></div>
+      <p role="alert" id="problem"></p>
+      <div class="actions"><button type="button" id="close">取消</button><button class="primary" id="submit">确认</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

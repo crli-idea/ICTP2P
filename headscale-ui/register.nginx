@@ -1,0 +1,6 @@
+    location ~ "^/register/(hskey-authreq-[a-zA-Z0-9_-]{24})$" {
+        access_log off;
+        add_header Cache-Control "no-store" always;
+        add_header Referrer-Policy "no-referrer" always;
+        return 302 "https://$server_name/console/#register=$1";
+    }

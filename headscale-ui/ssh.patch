@@ -1,0 +1,143 @@
+--- a/wasm_js.go
++++ b/wasm_js.go
+@@ -88,18 +88,8 @@
+ 	}
+ 
+ 	lpc := getOrCreateLogPolicyConfig(store)
+-	c := logtail.Config{
+-		Collection: lpc.Collection,
+-		PrivateID:  lpc.PrivateID,
+-
+-		// Compressed requests set HTTP headers that are not supported by the
+-		// no-cors fetching mode:
+-		CompressLogs: false,
+-
+-		HTTPC: &http.Client{Transport: &noCORSTransport{http.DefaultTransport}},
+-	}
+-	logtail := logtail.NewLogger(c, log.Printf)
+-	logf := logtail.Logf
++	// Keep browser sessions local. Disable remote log upload.
++	logf := func(string, ...any) {}
+ 
+ 	sys := tsd.NewSystem()
+ 	sys.Set(store)
+@@ -268,7 +258,6 @@
+ 				jsCallbacks.Call("notifyPanicRecover", fmt.Sprint(r))
+ 			}
+ 		}()
+-		log.Printf("NOTIFY: %+v", n)
+ 		if n.State != nil {
+ 			notifyState(*n.State)
+ 		}
+@@ -376,12 +365,14 @@
+ 
+ 	return map[string]any{
+ 		"close": js.FuncOf(func(this js.Value, args []js.Value) any {
+-			return jsSSHSession.Close() != nil
++			go jsSSHSession.Close()
++			return nil
+ 		}),
+ 		"resize": js.FuncOf(func(this js.Value, args []js.Value) any {
+ 			rows := args[0].Int()
+ 			cols := args[1].Int()
+-			return jsSSHSession.Resize(rows, cols) != nil
++			go jsSSHSession.Resize(rows, cols)
++			return nil
+ 		}),
+ 	}
+ }
+@@ -429,15 +420,43 @@
+ 	}
+ 	defer c.Close()
+ 
++	// Only dial the selected peer. Ask the browser to verify the server's
++	// fingerprint before requesting any OpenSSH credentials.
++	prompt := func(kind, detail string) (string, error) {
++		result := make(chan string, 1)
++		reply := js.FuncOf(func(_ js.Value, args []js.Value) any {
++			select {
++			case result <- args[0].String():
++			default:
++			}
++			return nil
++		})
++		defer reply.Release()
++		s.termConfig.Call("prompt", kind, detail, reply)
++		select {
++		case value := <-result:
++			if value == "" {
++				return "", fmt.Errorf("login canceled")
++			}
++			return value, nil
++		case <-ctx.Done():
++			return "", ctx.Err()
++		}
++	}
+ 	config := &ssh.ClientConfig{
+-		HostKeyCallback: func(hostname string, remote net.Addr, key ssh.PublicKey) error {
+-			// Host keys are not used with Tailscale SSH, but we can use this
+-			// callback to know that the connection has been established.
+-			reportProgress("SSH connection established…")
+-			return nil
++		User: s.username,
++		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
++			_, err := prompt("fingerprint", ssh.FingerprintSHA256(key))
++			return err
+ 		},
+-		User: s.username,
+-	}
++	}
++	if !s.termConfig.Get("tailscaleSSH").Bool() {
++		config.Auth = []ssh.AuthMethod{ssh.PasswordCallback(func() (string, error) {
++			return prompt("password", "")
++		})}
++	}
++	deadline, _ := ctx.Deadline()
++	_ = c.SetDeadline(deadline)
+ 
+ 	reportProgress("Starting SSH client…")
+ 	sshConn, _, _, err := ssh.NewClientConn(c, s.host, config)
+@@ -467,11 +486,21 @@
+ 	session.Stdout = termWriter{writeFn}
+ 	session.Stderr = termWriter{writeFn}
+ 
++	inputs := make(chan string, 64)
++	defer close(inputs)
++	go func() {
++		for input := range inputs {
++			if _, err := stdin.Write([]byte(input)); err != nil {
++				return
++			}
++		}
++	}()
+ 	setReadFn.Invoke(js.FuncOf(func(this js.Value, args []js.Value) any {
+ 		input := args[0].String()
+-		_, err := stdin.Write([]byte(input))
+-		if err != nil {
+-			writeError("Write Input", err)
++		select {
++		case inputs <- input:
++		default:
++			writeError("Write Input", fmt.Errorf("input buffer full"))
+ 		}
+ 		return nil
+ 	}))
+@@ -496,6 +525,7 @@
+ 		return
+ 	}
+ 
++	_ = c.SetDeadline(time.Time{})
+ 	onConnected.Invoke()
+ 	err = session.Wait()
+ 	if err != nil {
+@@ -556,7 +586,8 @@
+ }
+ 
+ func (w termWriter) Write(p []byte) (n int, err error) {
+-	r := bytes.Replace(p, []byte("\n"), []byte("\n\r"), -1)
+-	w.f.Invoke(string(r))
++	data := js.Global().Get("Uint8Array").New(len(p))
++	js.CopyBytesToJS(data, p)
++	w.f.Invoke(data)
+ 	return len(p), nil
+ }

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Web SSH · ICTP2P</title>
+  <link rel="stylesheet" href="./vendor/xterm.css">
+  <link rel="stylesheet" href="./ssh.css">
+  <script defer src="./vendor/wasm_exec.js"></script>
+  <script type="module" src="./ssh.js"></script>
+</head>
+<body>
+  <header>
+    <b>ICTP2P <span>/</span> Web SSH</b>
+    <div id="device"></div>
+    <button id="leave">关闭</button>
+  </header>
+  <main>
+    <form id="login" hidden>
+      <div class="icon" aria-hidden="true">&gt;_</div>
+      <h1 id="name">连接设备</h1>
+      <p id="address"></p>
+      <label for="owner">浏览器入网身份</label>
+      <select id="owner" required></select>
+      <label for="user">远端系统用户名</label>
+      <input id="user" maxlength="128" required placeholder="例如 ubuntu" autocapitalize="off" autocomplete="off" spellcheck="false">
+      <p>将临时加入所选用户的网络。支持 Tailscale SSH 或开启密码登录的 OpenSSH，使用虚拟 IP 的 22 端口。</p>
+      <button class="primary" id="connect">连接</button>
+    </form>
+    <form id="verify" hidden>
+      <h1>核对 SSH 主机指纹</h1>
+      <p>请与目标设备上 SSH 主机公钥的 SHA256 指纹核对。</p>
+      <code id="fingerprint"></code>
+      <button class="primary">指纹一致，继续</button>
+    </form>
+    <form id="credentials" hidden>
+      <h1>登录远端系统</h1>
+      <label id="identity" for="password"></label>
+      <input id="password" type="password" required autocomplete="off" placeholder="远端账号密码">
+      <p>密码由浏览器内的 SSH 客户端发送给目标设备。</p>
+      <button class="primary">登录</button>
+    </form>
+    <div id="terminal" hidden></div>
+    <section id="end" hidden>
+      <h1 id="result"></h1>
+      <p id="message"></p>
+      <button id="back" class="primary">返回设备列表</button>
+    </section>
+  </main>
+  <footer role="status" id="state">等待管理页面确认设备…</footer>
+</body>
+</html>
