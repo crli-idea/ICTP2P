@@ -67,7 +67,21 @@
           <button data-view="nodes" aria-pressed="true">设备</button>
           <button data-view="users" aria-pressed="false">用户</button>
           <button data-view="keys" aria-pressed="false">入网密钥</button>
+          <button data-view="ca" aria-pressed="false">SSH 授权</button>
         </nav>
+        <div id="ca-settings" hidden>
+          <h2>SSH 短期证书</h2>
+          <p>为命令行 SSH 配置免密登录。每张证书有效 5 分钟。撤销后停止签发，已签发的证书到期后失效，现有会话会保留。</p>
+          <details>
+            <summary>首次配置</summary>
+            <p>1. 在来源设备运行以下命令，将输出的 ssh-ed25519 公钥登记在这台设备名下。</p>
+            <code id="ca-init"></code>
+            <p>2. 为目标设备创建专属 CA。将 CA 公钥保存到目标设备，按提示配置 OpenSSH，再重启 sshd。</p>
+            <p>3. 添加授权，选择两台设备和目标系统账号。授权后，使用 ictp-ssh 用户名@虚拟IP 登录。</p>
+            <p>4. 如需直接使用 ssh，运行 ictp-ssh config 用户名@虚拟IP，将输出放到本机 ~/.ssh/config 开头。首次连接请核对主机指纹。</p>
+          </details>
+          <div id="ca-devices"></div>
+        </div>
         <div class="tools">
           <input type="search" id="filter" aria-label="搜索列表" placeholder="搜索设备或 IP">
           <button id="join">链接 / 扫码</button>

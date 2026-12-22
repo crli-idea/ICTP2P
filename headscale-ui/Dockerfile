@@ -10,7 +10,7 @@ COPY ssh.patch build-client.sh /tmp/
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     sh /tmp/build-client.sh
 COPY index.html app.js style.css ssh.html ssh.js ssh.css hscontrol/console/
-COPY console.go console_test.go hscontrol/
+COPY console.go console_test.go ca.go ca_test.go hscontrol/
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go test -mod=readonly -run 'TestConsole|TestRegistrationFollowupReleasesRejectedSession' ./hscontrol
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \

@@ -4,6 +4,7 @@ const fields = find('#fields');
 const tabs = {
   nodes: ['设备名', '虚拟 IP', '所属用户', '状态', '最后在线', '操作'],
   users: ['用户名', '设备数量', '创建时间'],
+  ca: ['来源设备', '目标设备', '系统账号', '证书有效期', '操作'],
   keys: ['编号', '所属用户', '类型', '有效期至', '状态', '操作']
 };
 const formatTime = value => value ? new Date(value).toLocaleString('zh-CN', {hour12: false}) : '—';
@@ -42,6 +43,8 @@ function logout(message = '', keepRequest = false) {
   dialog.close();
   fields.replaceChildren();
   find('tbody').replaceChildren();
+  find('#ca-devices').replaceChildren();
+  find('#ca-settings').hidden = true;
   find('#dashboard').hidden = find('#logout').hidden = true;
   find('#login').hidden = false;
   find('#status').textContent = message;
@@ -94,6 +97,14 @@ function button(text, handler) {
 
 function cells(item) {
   const owner = item.user?.name || '—';
+  if (view === 'ca') {
+    const lookup = id => data.devices[id]?.stale ? `${data.devices[id].name}（已停用）` : data.devices[id]?.name || `已移除 #${id}`;
+    return [lookup(item.source), lookup(item.target), item.user, '5 分钟',
+      button('撤销', () => {
+        edit('撤销 SSH 授权', '确认撤销', () => changeCA({...item, action:'revoke'}));
+        fields.append(element('p', `停止为 ${lookup(item.source)} 签发登录 ${item.user}@${lookup(item.target)} 的新证书。已签发的证书到期后失效。`));
+      })];
+  }
   if (view === 'users') {
     const count = data.nodes.filter(node => node.user?.id === item.id).length;
     return [item.name, count, formatTime(item.createdAt)];
@@ -119,6 +130,8 @@ function cells(item) {
 }
 
 function render() {
+  find('#ca-settings').hidden = view !== 'ca';
+  if (view === 'ca') renderCA();
   const query = find('#filter').value.trim().toLowerCase();
   const body = find('tbody');
   body.replaceChildren();
@@ -138,12 +151,13 @@ function render() {
   empty.textContent = query ? '没有符合条件的记录' : {
     nodes: '还没有已入网设备。新的申请会自动显示在上方。',
     users: '先添加用户，再为设备生成入网密钥。',
-    keys: '还没有入网密钥'
+    keys: '还没有入网密钥',
+    ca: '暂无 SSH 授权'
   }[view];
   find('#valid').textContent = data.keys.filter(key => stateOf(key) === '有效').length;
   find('#join').hidden = view !== 'nodes';
-  find('#add').textContent = {nodes:'生成入网密钥', users:'添加用户', keys:'生成密钥'}[view];
-  find('#filter').placeholder = {nodes:'搜索设备或 IP', users:'搜索用户', keys:'搜索编号或用户'}[view];
+  find('#add').textContent = {nodes:'生成入网密钥', users:'添加用户', keys:'生成密钥', ca:'添加授权'}[view];
+  find('#filter').placeholder = {nodes:'搜索设备或 IP', users:'搜索用户', keys:'搜索编号或用户', ca:'搜索设备或系统账号'}[view];
   for (const tab of document.querySelectorAll('[data-view]')) {
     tab.setAttribute('aria-pressed', String(tab.dataset.view === view));
   }
@@ -156,10 +170,12 @@ async function refresh() {
   find('#status').textContent = '';
   find('#status').className = '';
   try {
-    const [devices, users, keys] = await Promise.all([api('node'), api('user'), api('preauthkey')]);
+    const [devices, users, keys, ca] = await Promise.all([api('node'), api('user'), api('preauthkey'),
+      api('ssh-ca').catch(error => ({error:error.message}))]);
     if (session !== current) return;
     data = {
       nodes: devices.nodes || [], users: users.users || [],
+      devices:ca.devices || {}, ca:ca.grants || [], caError:ca.error,
       keys: (keys.preAuthKeys || []).map(({id, user, reusable, expiration, used}) =>
         ({id, user, reusable, expiration, used}))
     };
@@ -301,6 +317,106 @@ function openTerminal(node) {
 function addUser() {
   edit('添加用户', '创建', () => api('user', {name: find('#user').value.trim()}));
   input('用户名', 'user').focus();
+}
+
+async function changeCA(body) {
+  await api('ssh-ca', body);
+  return 'SSH 授权配置已保存。';
+}
+
+function editClient(device) {
+  if (device.client) {
+    edit('移除来源公钥', '移除公钥和授权', () => changeCA({action:'unbind',source:device.id}));
+    fields.append(element('p', `同时撤销 ${device.name} 作为来源的全部授权。`),element('code',device.client));
+    return;
+  }
+  edit('登记来源公钥', '保存', () => changeCA({action:'bind',source:device.id,public:field.value.trim()}));
+  fields.append(element('p', `请在 ${device.name} 上运行下方命令。只粘贴输出的公钥，保存后核对指纹。`));
+  fields.append(element('code',find('#ca-init').textContent));
+  const field = input('SSH 公钥','client-public');
+  field.placeholder = 'ssh-ed25519 AAAA…';
+  field.spellcheck = false;
+}
+
+function editIssuer(device) {
+  if (!device.issuer) {
+    edit('创建目标 CA', '创建', () => changeCA({action:'trust',target:device.id}));
+    fields.append(element('p',`为 ${device.name} 生成专用签发密钥。创建后请点“查看 CA 公钥”，在该设备上配置 OpenSSH。`));
+    return;
+  }
+  edit('目标 CA 公钥', '复制公钥', async () => {
+    await navigator.clipboard.writeText(device.issuer);
+    find('#submit').textContent = '已复制';
+  });
+  showingKey = true;
+  find('#close').textContent = '关闭';
+  const key = element('code',device.issuer);
+  key.className = 'request-code';
+  fields.append(element('p',`仅在 ${device.name} 上信任以下公钥。请将它保存为下方配置指定的文件，由系统管理员管理。`),key,
+    element('p','在 sshd_config 的第一个 Match 之前添加对应系统的配置，验证后重启 sshd。'),
+    element('code','TrustedUserCAKeys C:/ProgramData/ssh/ictp-ca.pub'),
+    element('code','TrustedUserCAKeys /etc/ssh/ictp-ca.pub'));
+}
+
+function renderCA() {
+  find('#ca-init').textContent = `ictp-ssh init ${location.origin}`;
+  const list = find('#ca-devices');
+  list.replaceChildren();
+  if (data.caError) {
+    list.append(element('p',`SSH 授权加载失败。${data.caError}`));
+    return;
+  }
+  for (const device of Object.values(data.devices)) {
+    const line = element('div','');
+    line.className = 'application';
+    const info = element('div','');
+    info.append(element('strong',device.name),element('small',
+      device.stale ? '旧身份已停用，清理后可重新登记' : [device.online?'在线':'离线',...device.ips].join(' · ')));
+    if (device.client) info.append(element('code',device.client));
+    const actions = element('div','');
+    actions.className = 'actions';
+    if (device.stale) {
+      actions.append(button('清理旧身份',()=>{
+        edit('清理 SSH 身份','清理公钥、CA 和授权',()=>changeCA({action:'reset',target:device.id}));
+        fields.append(element('p',`清理 ${device.name} 的旧来源公钥、签发密钥和双向授权。请同时从目标机器移除旧 CA 公钥。`));
+      }));
+    } else {
+      actions.append(button(device.client?'移除公钥':'登记来源公钥',()=>editClient(device)),
+        button(device.issuer?'查看 CA 公钥':'创建目标 CA',()=>editIssuer(device)));
+    }
+    line.append(info,actions);
+    list.append(line);
+  }
+  if (!list.childElementCount) list.append(element('p','请先注册长期设备。临时节点不参与 SSH 授权。'));
+}
+
+function grantCA() {
+  const devices = Object.values(data.devices);
+  const sources = devices.filter(d=>d.client);
+  const targets = devices.filter(d=>d.issuer);
+  if (!sources.length || !targets.length) {
+    find('#status').className = '';
+    find('#status').textContent = '请先登记来源公钥，并为目标设备创建 CA。';
+    return;
+  }
+  edit('添加 SSH 授权','确认授权',()=>changeCA({
+    action:'grant',source:source.value,target:target.value,user:user.value.trim()
+  }));
+  function choose(label,devices) {
+    const select = document.createElement('select');
+    select.required = true;
+    select.add(new Option('请选择设备',''));
+    for (const device of devices) select.add(new Option(`${device.name} · ${device.ips[0]}`,device.id));
+    const caption = element('label',label);
+    caption.append(select);
+    fields.append(caption);
+    return select;
+  }
+  const source = choose('来源设备',sources);
+  const target = choose('目标设备',targets);
+  const user = input('目标系统账号','ca-account');
+  user.maxLength = 64;
+  fields.append(element('small','允许来源设备持续申请该账号的 5 分钟证书，直至撤销。'));
 }
 
 function revoke(key) {
@@ -549,7 +665,7 @@ find('#copy-command').onclick = async event => {
 };
 document.addEventListener('visibilitychange', refreshInbox);
 find('#join').onclick = () => registerDevice();
-find('#add').onclick = () => view === 'users' ? addUser() : createKey();
+find('#add').onclick = () => view === 'ca' ? grantCA() : view === 'users' ? addUser() : createKey();
 find('#auth').onsubmit = async event => {
   event.preventDefault();
   const key = find('#token').value.trim();

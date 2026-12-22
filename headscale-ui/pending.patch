@@ -173,7 +173,7 @@
  func (h *Headscale) createRouter(grpcMux *grpcRuntime.ServeMux) *chi.Mux {
  	r := chi.NewRouter()
  	r.Use(metrics.Collector(metrics.CollectorOpts{
-@@ -571,6 +576,10 @@
+@@ -571,6 +576,12 @@
  	r.Get("/health", h.HealthHandler)
  	r.Get("/version", h.VersionHandler)
  	r.Get("/key", h.KeyHandler)
@@ -181,13 +181,17 @@
 +		http.Redirect(w, req, "/console/", http.StatusFound)
 +	})
 +	r.Get("/console/*", h.consoleHandler())
++	ca := newConsoleCA(h)
++	r.Post("/ictp/ssh/sign", ca.sign)
  	r.Get("/register/{auth_id}", h.authProvider.RegisterHandler)
  	r.Get("/auth/{auth_id}", h.authProvider.AuthHandler)
  
-@@ -599,6 +608,29 @@
+@@ -599,6 +610,31 @@
  
  	r.Route("/api", func(r chi.Router) {
  		r.Use(h.httpAuthenticationMiddleware)
++		r.Get("/v1/ssh-ca", ca.admin)
++		r.Post("/v1/ssh-ca", ca.admin)
 +		r.Get("/v1/auth/pending", func(w http.ResponseWriter, _ *http.Request) {
 +			w.Header().Set("Content-Type", "application/json")
 +			w.Header().Set("Cache-Control", "no-store")
@@ -245,7 +249,7 @@
  var GetVersionInfo = sync.OnceValue(func() *VersionInfo {
  	info := &VersionInfo{
 -		Version:   "dev",
-+		Version:   "v0.29.8+ictp.2",
++		Version:   "v0.29.8+ictp.4",
  		Commit:    "unknown",
  		BuildTime: "unknown",
  		Go: GoInfo{
