@@ -1,6 +1,15 @@
 --- a/wasm_js.go
 +++ b/wasm_js.go
-@@ -88,18 +88,8 @@
+@@ -12,6 +12,8 @@
+ import (
+ 	"bytes"
+ 	"context"
++	"crypto/ed25519"
++	cryptorand "crypto/rand"
+ 	"encoding/hex"
+ 	"encoding/json"
+ 	"fmt"
+@@ -88,18 +90,8 @@
  	}
  
  	lpc := getOrCreateLogPolicyConfig(store)
@@ -21,7 +30,7 @@
  
  	sys := tsd.NewSystem()
  	sys.Set(store)
-@@ -268,7 +258,6 @@
+@@ -268,7 +260,6 @@
  				jsCallbacks.Call("notifyPanicRecover", fmt.Sprint(r))
  			}
  		}()
@@ -29,7 +38,7 @@
  		if n.State != nil {
  			notifyState(*n.State)
  		}
-@@ -376,12 +365,14 @@
+@@ -376,12 +367,14 @@
  
  	return map[string]any{
  		"close": js.FuncOf(func(this js.Value, args []js.Value) any {
@@ -46,7 +55,7 @@
  		}),
  	}
  }
-@@ -429,15 +420,43 @@
+@@ -429,15 +422,72 @@
  	}
  	defer c.Close()
  
@@ -87,7 +96,36 @@
 -		User: s.username,
 -	}
 +	}
-+	if !s.termConfig.Get("tailscaleSSH").Bool() {
++	if s.termConfig.Get("certificate").Bool() {
++		config.Auth = []ssh.AuthMethod{ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
++			// Keep the private key in this one WASM session. Only the public
++			// key crosses the message port to the administrator window.
++			_, private, err := ed25519.GenerateKey(cryptorand.Reader)
++			if err != nil {
++				return nil, err
++			}
++			signer, err := ssh.NewSignerFromKey(private)
++			if err != nil {
++				return nil, err
++			}
++			line, err := prompt("certificate", strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey()))))
++			if err != nil {
++				return nil, err
++			}
++			key, _, opts, rest, err := ssh.ParseAuthorizedKey([]byte(line))
++			cert, ok := key.(*ssh.Certificate)
++			if err != nil || !ok || len(opts) != 0 || len(rest) != 0 || cert.CertType != ssh.UserCert ||
++				len(cert.ValidPrincipals) != 1 || cert.ValidPrincipals[0] != s.username ||
++				cert.CriticalOptions["source-address"] == "" {
++				return nil, fmt.Errorf("invalid SSH certificate")
++			}
++			signed, err := ssh.NewCertSigner(cert, signer)
++			if err != nil {
++				return nil, err
++			}
++			return []ssh.Signer{signed}, nil
++		})}
++	} else if !s.termConfig.Get("tailscaleSSH").Bool() {
 +		config.Auth = []ssh.AuthMethod{ssh.PasswordCallback(func() (string, error) {
 +			return prompt("password", "")
 +		})}
@@ -97,7 +135,7 @@
  
  	reportProgress("Starting SSH client…")
  	sshConn, _, _, err := ssh.NewClientConn(c, s.host, config)
-@@ -467,11 +486,21 @@
+@@ -467,11 +517,21 @@
  	session.Stdout = termWriter{writeFn}
  	session.Stderr = termWriter{writeFn}
  
@@ -122,7 +160,7 @@
  		}
  		return nil
  	}))
-@@ -496,6 +525,7 @@
+@@ -496,6 +556,7 @@
  		return
  	}
  
@@ -130,7 +168,7 @@
  	onConnected.Invoke()
  	err = session.Wait()
  	if err != nil {
-@@ -556,7 +586,8 @@
+@@ -556,9 +617,10 @@
  }
  
  func (w termWriter) Write(p []byte) (n int, err error) {
@@ -141,3 +179,5 @@
 +	w.f.Invoke(data)
  	return len(p), nil
  }
+ 
+ type jsNetMap struct {

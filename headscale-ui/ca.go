@@ -14,10 +14,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/juanfont/headscale/hscontrol/types"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/crypto/ssh"
 )
@@ -54,17 +56,40 @@ type caStore struct {
 }
 
 type consoleCA struct {
-	mu      sync.Mutex
-	dir     string
-	nodes   func() map[string]caDevice
-	seen    map[string]int64
-	invites map[string]caInvite
+	mu       sync.Mutex
+	dir      string
+	nodes    func() map[string]caDevice
+	seen     map[string]int64
+	invites  map[string]caInvite
+	webNode  func(string) (caDevice, string)
+	webOwner func(string) bool
 }
 
 func newConsoleCA(h *Headscale) *consoleCA {
 	return &consoleCA{
 		dir:  filepath.Join(filepath.Dir(h.cfg.NoisePrivateKeyPath), "ictp-ssh"),
 		seen: make(map[string]int64),
+		webOwner: func(source string) bool {
+			id, err := strconv.ParseUint(strings.TrimPrefix(source, "web:"), 10, 64)
+			if err != nil || id == 0 || source != "web:"+strconv.FormatUint(id, 10) {
+				return false
+			}
+			u, err := h.state.GetUserByID(types.UserID(id))
+			return err == nil && u != nil
+		},
+		webNode: func(keyID string) (caDevice, string) {
+			for _, n := range h.state.ListNodes().All() {
+				if !n.IsEphemeral() || !n.Online() || n.IsExpired() || n.MachineKey().IsZero() || n.IsTagged() {
+					continue
+				}
+				k := n.AuthKey()
+				if k.Reusable() || strconv.FormatUint(k.ID(), 10) != keyID || !k.Expiration().Valid() || !k.Expiration().Get().After(time.Now()) || !k.CreatedAt().Valid() || time.Since(k.CreatedAt().Get()) > 3*time.Minute {
+					continue
+				}
+				return caDevice{ID: n.ID().String(), IPs: n.IPsAsString(), Online: true}, fmt.Sprintf("web:%d", n.TypedUserID())
+			}
+			return caDevice{}, ""
+		},
 		nodes: func() map[string]caDevice {
 			devices := make(map[string]caDevice)
 			for _, node := range h.state.ListNodes().All() {
@@ -207,7 +232,7 @@ func (s *caStore) update(a caAction, nodes map[string]caDevice) string {
 		s.Devices[a.Source] = entry
 		s.Grants = slices.DeleteFunc(s.Grants, func(g caGrant) bool { return g.Source == a.Source })
 	case "grant":
-		if client.Client == "" || len(issuer.Seed) == 0 || !caUsername.MatchString(a.User) ||
+		if (client.Client == "" && !strings.HasPrefix(a.Source, "web:")) || len(issuer.Seed) == 0 || !caUsername.MatchString(a.User) ||
 			slices.Contains(s.Grants, a.caGrant) {
 			return "请检查来源公钥、目标 CA、系统账号和重复授权。"
 		}
@@ -236,6 +261,10 @@ func (ca *consoleCA) admin(w http.ResponseWriter, r *http.Request) {
 	nodes := ca.nodes()
 	ca.pruneInvites(nodes)
 	if r.Method == http.MethodPost {
+		if a.Action == "grant" && strings.HasPrefix(a.Source, "web:") && !ca.webOwner(a.Source) {
+			caError(w, 400, "浏览器入网用户无效。")
+			return
+		}
 		if a.Action == "invite" || a.Action == "approve" || a.Action == "reject" {
 			if ca.registration(w, &a, nodes, s) {
 				return
@@ -389,4 +418,46 @@ func (ca *consoleCA) sign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	caError(w, 403, "device offline or SSH access not granted")
+}
+
+// The admin page holds the API credential and the ID of the single-use
+// enrollment key. Resolve the actual online source from Headscale state.
+func (ca *consoleCA) webSign(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		caGrant
+		KeyID  string `json:"keyId"`
+		Public string `json:"public"`
+		IP     string `json:"ip"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req) != nil || req.KeyID == "" || !caUsername.MatchString(req.User) {
+		caError(w, 400, "无效的 Web SSH 请求。")
+		return
+	}
+	pub, err := clientKey(req.Public)
+	if err != nil {
+		caError(w, 400, "临时 SSH 公钥无效。")
+		return
+	}
+	ca.mu.Lock()
+	defer ca.mu.Unlock()
+	s, err := ca.load()
+	if err != nil {
+		caError(w, 503, "无法读取 SSH 授权。")
+		return
+	}
+	src, owner := ca.webNode(req.KeyID)
+	dst := ca.nodes()[req.Target]
+	issuer := s.known(dst)
+	if !src.Online || owner != req.Source || !strings.HasPrefix(owner, "web:") || !dst.Online ||
+		!slices.Contains(dst.IPs, req.IP) || len(issuer.Seed) == 0 || !slices.Contains(s.Grants, req.caGrant) {
+		caError(w, 403, "Web SSH 未获授权、临时身份过期或设备已离线。请刷新管理页。")
+		return
+	}
+	cert, err := issueCertificate(pub, issuer.Seed, src, req.caGrant, time.Now().Unix())
+	if err != nil {
+		caError(w, 503, "Web SSH 证书签发失败。")
+		return
+	}
+	log.Info().Str("owner", owner).Str("source", src.ID).Str("target", dst.ID).Str("account", req.User).Msg("Web SSH certificate issued")
+	caReply(w, 200, map[string]string{"certificate": cert})
 }

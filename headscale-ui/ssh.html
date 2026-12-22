@@ -25,7 +25,7 @@
       <select id="owner" required></select>
       <label for="user">远端系统用户名</label>
       <input id="user" maxlength="128" required placeholder="例如 ubuntu" autocapitalize="off" autocomplete="off" spellcheck="false">
-      <p>将临时加入所选用户的网络。支持 Tailscale SSH 或开启密码登录的 OpenSSH，使用虚拟 IP 的 22 端口。</p>
+      <p id="login-mode"></p>
       <button class="primary" id="connect">连接</button>
     </form>
     <form id="verify" hidden>

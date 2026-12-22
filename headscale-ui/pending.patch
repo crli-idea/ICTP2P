@@ -188,12 +188,13 @@
  	r.Get("/register/{auth_id}", h.authProvider.RegisterHandler)
  	r.Get("/auth/{auth_id}", h.authProvider.AuthHandler)
  
-@@ -599,6 +612,31 @@
+@@ -599,6 +612,32 @@
  
  	r.Route("/api", func(r chi.Router) {
  		r.Use(h.httpAuthenticationMiddleware)
 +		r.Get("/v1/ssh-ca", ca.admin)
 +		r.Post("/v1/ssh-ca", ca.admin)
++		r.Post("/v1/ssh-ca/web", ca.webSign)
 +		r.Get("/v1/auth/pending", func(w http.ResponseWriter, _ *http.Request) {
 +			w.Header().Set("Content-Type", "application/json")
 +			w.Header().Set("Cache-Control", "no-store")
@@ -251,7 +252,7 @@
  var GetVersionInfo = sync.OnceValue(func() *VersionInfo {
  	info := &VersionInfo{
 -		Version:   "dev",
-+		Version:   "v0.29.8+ictp.5",
++		Version:   "v0.29.8+ictp.6",
  		Commit:    "unknown",
  		BuildTime: "unknown",
  		Go: GoInfo{

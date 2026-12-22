@@ -4,7 +4,7 @@ const fields = find('#fields');
 const tabs = {
   nodes: ['设备名', '虚拟 IP', '所属用户', '状态', '最后在线', '操作'],
   users: ['用户名', '设备数量', '创建时间'],
-  ca: ['来源设备', '目标设备', '系统账号', '证书有效期', '操作'],
+  ca: ['授权来源', '目标设备', '系统账号', '证书有效期', '操作'],
   keys: ['编号', '所属用户', '类型', '有效期至', '状态', '操作']
 };
 const formatTime = value => value ? new Date(value).toLocaleString('zh-CN', {hour12: false}) : '—';
@@ -66,7 +66,7 @@ async function api(path, body) {
     redirect: 'error', mode: 'same-origin',
     signal: AbortSignal.any([current.controller.signal, AbortSignal.timeout(15000)])
   });
-  if (response.status === 401 || response.status === 403) {
+  if (response.status === 401 || (response.status === 403 && path !== 'ssh-ca/web')) {
     if (current === session) logout('密钥无效或已过期，请重新登录。', true);
     throw new Error('请重新登录。');
   }
@@ -98,7 +98,9 @@ function button(text, handler) {
 function cells(item) {
   const owner = item.user?.name || '—';
   if (view === 'ca') {
-    const lookup = id => data.devices[id]?.stale ? `${data.devices[id].name}（已停用）` : data.devices[id]?.name || `已移除 #${id}`;
+    const lookup = id => id.startsWith('web:')
+      ? `Web SSH · ${data.users.find(u=>`web:${u.id}`===id)?.name || '已移除用户'}`
+      : data.devices[id]?.stale ? `${data.devices[id].name}（已停用）` : data.devices[id]?.name || `已移除 #${id}`;
     return [lookup(item.source), lookup(item.target), item.user, '5 分钟',
       button('撤销', () => {
         edit('撤销 SSH 授权', '确认撤销', () => changeCA({...item, action:'revoke'}));
@@ -272,6 +274,8 @@ function openTerminal(node) {
   const channel = new MessageChannel();
   const port = channel.port1;
   let issued = false;
+  let browser;
+  const grants = data.ca.filter(g=>g.target===String(node.id) && g.source.startsWith('web:'));
   function stop() {
     terminals.delete(stop);
     window.removeEventListener('message', ready);
@@ -286,16 +290,30 @@ function openTerminal(node) {
     window.removeEventListener('message', ready);
     popup.postMessage({
       type:'ssh-target', name:node.givenName || node.name, addresses:node.ipAddresses,
-      machineKey:node.machineKey, owners:data.users.map(({id,name}) => ({id,name}))
+      machineKey:node.machineKey, owners:data.users.map(({id,name}) => ({id,name})), grants
     }, location.origin, [channel.port2]);
   }
   window.addEventListener('message', ready);
   port.onmessage = async ({data:message}) => {
     if (message.type === 'done') return stop();
+    if (message.type === 'certificate' && browser && current === session && terminals.has(stop)) {
+      const request = browser;
+      browser = undefined;
+      try {
+        if (!node.ipAddresses.includes(message.ip)) throw new Error('目标 IP 已改变，请刷新。');
+        const result = await api('ssh-ca/web',{...request,public:message.public,ip:message.ip});
+        if (current===session && terminals.has(stop)) port.postMessage({type:'certificate',value:result.certificate});
+      } catch(error) {
+        port.postMessage({type:'error',value:error.message});
+      }
+      return;
+    }
     if (message.type !== 'start' || issued || current !== session) return;
     issued = true;
     try {
       if (!data.users.some(user => String(user.id) === message.owner)) throw new Error('请选择组网身份。');
+      const grant = grants.find(g=>g.source===`web:${message.owner}` && g.user===message.user);
+      if (message.certificate && !grant) throw new Error('此账号未获 Web SSH 授权。');
       const {node:target} = await api(`node/${node.id}`);
       if (!target?.online || !target.machineKey || target.machineKey !== node.machineKey ||
           !target.ipAddresses.some(ip => node.ipAddresses.includes(ip))) {
@@ -307,6 +325,7 @@ function openTerminal(node) {
         user:message.owner, reusable:false, ephemeral:true, expiration
       });
       if (!key?.key) throw new Error('创建临时入网密钥失败。');
+      if (message.certificate) browser={...grant,keyId:String(key.id)};
       if (current === session && terminals.has(stop)) port.postMessage({type:'key', value:key.key});
     } catch (error) {
       port.postMessage({type:'error', value:error.message});
@@ -475,10 +494,11 @@ function renderCA() {
 function grantCA() {
   const devices = Object.values(data.devices);
   const sources = devices.filter(d=>d.client);
+  for (const u of data.users) sources.push({id:`web:${u.id}`,name:`Web SSH · ${u.name}`});
   const targets = devices.filter(d=>d.issuer);
   if (!sources.length || !targets.length) {
     find('#status').className = '';
-    find('#status').textContent = '请先登记来源公钥，并为目标设备创建 CA。';
+    find('#status').textContent = '请先为目标设备创建 CA，并配置 OpenSSH 信任。';
     return;
   }
   edit('添加 SSH 授权','确认授权',()=>changeCA({
@@ -488,17 +508,17 @@ function grantCA() {
     const select = document.createElement('select');
     select.required = true;
     select.add(new Option('请选择设备',''));
-    for (const device of devices) select.add(new Option(`${device.name} · ${device.ips[0]}`,device.id));
+    for (const device of devices) select.add(new Option(device.ips?`${device.name} · ${device.ips[0]}`:device.name,device.id));
     const caption = element('label',label);
     caption.append(select);
     fields.append(caption);
     return select;
   }
-  const source = choose('来源设备',sources);
+  const source = choose('授权来源',sources);
   const target = choose('目标设备',targets);
   const user = input('目标系统账号','ca-account');
   user.maxLength = 64;
-  fields.append(element('small','允许来源设备持续申请该账号的 5 分钟证书，直至撤销。'));
+  fields.append(element('small','选择 Web SSH 后，管理页可用该入网身份申请证书。Windows 和容器请分别选择已登记的设备。'));
 }
 
 function revoke(key) {

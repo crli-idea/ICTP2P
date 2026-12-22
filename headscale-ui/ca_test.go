@@ -135,4 +135,28 @@ func TestConsoleCA(t *testing.T) {
 	require.JSONEq(t, `{"targets":["tester@100.64.0.2"]}`, string(post(ca.targets, list, 200)))
 	post(ca.targets, list, 429)
 	post(ca.targets, request("100.64.0.2", "tester"), 401)
+
+	webGrant := caGrant{Source: "web:7", Target: "2", User: "tester"}
+	ca.webOwner = func(source string) bool { return source == "web:7" }
+	ca.webNode = func(keyID string) (caDevice, string) {
+		if keyID != "42" {
+			return caDevice{}, ""
+		}
+		return caDevice{ID: "8", Online: true, IPs: []string{"100.64.0.8"}}, "web:7"
+	}
+	web := map[string]string{"source": "web:7", "target": "2", "user": "tester", "keyId": "42", "public": line, "ip": "100.64.0.2"}
+	post(ca.webSign, web, 403)
+	post(ca.admin, caAction{Action: "grant", caGrant: webGrant}, 200)
+	require.NoError(t, json.Unmarshal(post(ca.webSign, web, 200), &result))
+	parsed, _, _, _, err = ssh.ParseAuthorizedKey([]byte(result.Certificate))
+	require.NoError(t, err)
+	require.Equal(t, "100.64.0.8/32", parsed.(*ssh.Certificate).CriticalOptions["source-address"])
+	for field, value := range map[string]string{"keyId": "43", "ip": "100.64.0.3", "target": "3", "user": "root", "source": "web:8"} {
+		old := web[field]
+		web[field] = value
+		post(ca.webSign, web, 403)
+		web[field] = old
+	}
+	post(ca.admin, caAction{Action: "revoke", caGrant: webGrant}, 200)
+	post(ca.webSign, web, 403)
 }
