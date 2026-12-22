@@ -7,10 +7,10 @@
 在仓库根目录运行以下命令。构建需要 Docker BuildKit 以及访问 GitHub、Go 模块代理和 npm 的网络连接。
 
 ```sh
-docker build -t localhost/ictp-headscale:0.29.8-4 ./headscale-ui
+docker build -t localhost/ictp-headscale:0.29.8-5 ./headscale-ui
 ```
 
-使用原有 Headscale 0.29.8 配置和数据卷，备份配置、数据库和密钥后替换 Compose 的 `image`，保留 `command: ["serve"]`。将组网域名的 HTTPS 443 端口反向代理给 Headscale，保留 `/ts2021` 的 WebSocket 升级头。`/console/`、`/api/` 和 `/key` 使用同一域名。可选的扫码跳转规则见 `register.nginx`，使用前确保 Nginx 的 `server_name` 是组网域名。
+使用原有 Headscale 0.29.8 配置和数据卷，备份配置、数据库和密钥后替换 Compose 的 `image`，保留 `command: ["serve"]`。将组网域名的 HTTPS 443 端口反向代理给 Headscale，保留 `/ts2021` 的 WebSocket 升级头。`/console/`、`/api/`、`/ictp/ssh/` 和 `/key` 使用同一域名。可选的扫码跳转规则见 `register.nginx`，使用前确保 Nginx 的 `server_name` 是组网域名。
 
 ## 使用
 
@@ -27,9 +27,19 @@ docker build -t localhost/ictp-headscale:0.29.8-4 ./headscale-ui
 
 ## 命令行 SSH 免密登录
 
-两台设备继续用官方 Tailscale 客户端加入 Headscale。来源设备运行一次性的 `ictp-ssh` 工具，目标设备运行普通 OpenSSH Server，无需开启 Tailscale SSH。Headscale 负责审批和签发，终端连接走虚拟 IP，能直连时走点对点。网页 **Web SSH** 仍使用前面的登录方式。
+两台设备继续用官方 Tailscale 客户端加入 Headscale。来源设备按需调用 `ictp-ssh`，目标设备运行普通 OpenSSH Server，无需开启 Tailscale SSH。Headscale 负责审批和签发，终端连接走虚拟 IP，能直连时走点对点。网页 **Web SSH** 仍使用前面的登录方式。
 
 ### 1. 在来源设备登记公钥
+
+1. 在 **SSH 授权 → 安装 SSH 客户端** 选择发起 SSH 的长期设备和系统架构。Windows、Linux、macOS 各提供 x64 和 ARM64。点 **生成安装命令**，将命令粘贴到该设备的普通用户 PowerShell 或终端。Windows 用户目录建议使用无空格英文路径。Linux 需要 `curl`、`sha256sum`，macOS 使用 `curl`、`shasum`。
+2. 命令会校验下载文件、检查本机虚拟 IP、创建或复用本机密钥，并提交签名的公钥登记请求。安装码只针对选定设备，10 分钟内有效，生成新码会替换旧码。安装码和待审批申请只保存在服务端内存中，重启后需要重新生成。
+3. 返回管理页点 **刷新**，对照设备终端显示的公钥指纹，10 分钟内点 **核对并批准**。已登记同一把公钥时可以重复安装。安装不会覆盖其他公钥，也不会自动授予登录权限。
+
+安装程序将可执行文件、密钥和配置保存在 `~/.ssh/ictp/`。首次修改已有的 `~/.ssh/config` 时会在该目录下保存 `config.backup-*`，然后在原配置开头加入 `Include ictp/auto.conf`。要停用自动取证，只需移除这一行。客户端无需常驻。升级客户端可以重新生成并执行安装命令。
+
+#### 可选的手动安装
+
+在安装窗口选择 **单独下载**，或按下面的方法自行编译。下载文件的 SHA-256 清单位于 `/console/downloads/SHA256SUMS`。
 
 在 `headscale-ui/ictp-ssh` 目录下使用 Go 1.26 或更高版本运行 `go build -mod=readonly -trimpath .`。也可在该目录用 Docker 构建，例如在 PowerShell 下生成 Windows 版本。
 
@@ -61,10 +71,12 @@ ictp-ssh init https://hs.example.com
 点 **添加授权**，选择来源、目标，填写目标系统账号。以 `tester` 和 `100.64.0.2` 为例，首次连接先核对主机指纹。
 
 ```sh
-ictp-ssh tester@100.64.0.2
+ssh tester@100.64.0.2
 ```
 
-想用原生 `ssh` 时，运行 `ictp-ssh config tester@100.64.0.2`，将输出放在 `~/.ssh/config` 开头。程序路径要固定，Windows 上选用无空格的英文路径。此后执行 `ssh tester@100.64.0.2`，匹配该账号和地址时自动取证。若取证失败，原生 SSH 仍可能按现有配置尝试其他凭据。单独取证可用 `ictp-ssh cert tester@100.64.0.2`。
+使用安装命令后，访问 `100.64.0.0/10` 或 `fd7a:115c:a1e0::/48` 内的虚拟 IP 时，客户端签名请求 `/ictp/ssh/targets` 获取本机获准访问的目标。每次只为匹配的账号和地址取证。首次批准或修改授权后，下次连接时生效。服务暂时不可达时，客户端可以复用上次的目标列表和未过期证书。
+
+手动安装的用户可运行 `ictp-ssh tester@100.64.0.2`，也可以把 `ictp-ssh config tester@100.64.0.2` 的输出放在 `~/.ssh/config` 开头，单独配置一个账号。如果取证失败，原生 SSH 仍可能按现有配置尝试其他凭据。单独取证可用 `ictp-ssh cert tester@100.64.0.2`。
 
 ### 有效期和撤销
 

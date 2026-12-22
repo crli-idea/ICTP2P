@@ -112,6 +112,11 @@ dialog::backdrop {background:#14233a6b}
 #fields .request-warning {color:#955110;margin:12px 0}
 #ca-settings {padding:20px 24px 0}
 #ca-settings h2 {font-size:19px;margin-bottom:6px}
+#ca-settings .inbox-heading {flex-wrap:wrap;margin-bottom:10px}
+#install-ssh {color:#1452bd;background:#eff5ff}
+#install-command {font-size:12px;max-height:190px;overflow:auto;white-space:pre-wrap}
+#fields .download {display:inline-block;margin:12px 0}
+#ca-devices .pending-key {margin:6px 0;color:#97550b}
 #ca-settings details {margin:12px 0 18px}
 #ca-settings summary {color:#185adb}
 #ca-devices .application {border-top:1px solid #e6ebf4}

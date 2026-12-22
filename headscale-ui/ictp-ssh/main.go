@@ -19,7 +19,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"time"
 
@@ -27,6 +26,8 @@ import (
 )
 
 const usage = `ictp-ssh init https://<Headscale 域名>
+ictp-ssh setup https://<Headscale 域名> 来源虚拟IP 一次性安装码
+ictp-ssh sync
 ictp-ssh public
 ictp-ssh 用户名@虚拟IP
 ictp-ssh cert 用户名@虚拟IP
@@ -69,44 +70,56 @@ func initialize(dir, origin string) error {
 	return os.WriteFile(server, []byte(origin), 0600)
 }
 
-func request(origin, ip, user string, signer ssh.Signer) (string, error) {
+type response struct {
+	Certificate string
+	Targets     []string
+	Registered  bool
+}
+
+func post(origin, endpoint, prefix string, fields map[string]any, signer ssh.Signer) (response, error) {
+	var result response
 	nonce := make([]byte, 16)
 	if _, err := rand.Read(nonce); err != nil {
-		return "", err
+		return result, err
 	}
 	stamp := time.Now().Unix()
-	message := fmt.Sprintf("ictp-ssh-v1\n%s\n%s\n%d\n%x", ip, user, stamp, nonce)
+	message := fmt.Sprintf("%s\n%d\n%x", prefix, stamp, nonce)
 	sig, err := signer.Sign(rand.Reader, []byte(message))
 	if err != nil {
-		return "", err
+		return result, err
 	}
-	b, err := json.Marshal(map[string]any{"ip": ip, "user": user, "time": stamp,
-		"nonce": hex.EncodeToString(nonce), "proof": sig.Blob,
-		"public": strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))})
+	fields["time"], fields["nonce"], fields["proof"] = stamp, hex.EncodeToString(nonce), sig.Blob
+	fields["public"] = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
+	b, err := json.Marshal(fields)
 	if err != nil {
-		return "", err
+		return result, err
 	}
 	client := http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Post(origin+"/ictp/ssh/sign", "application/json", bytes.NewReader(b))
+	if endpoint == "targets" {
+		client.Timeout = 3 * time.Second
+	}
+	resp, err := client.Post(origin+"/ictp/ssh/"+endpoint, "application/json", bytes.NewReader(b))
 	if err != nil {
-		return "", err
+		return result, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
 		switch resp.StatusCode {
 		case 403:
-			return "", errors.New("请检查两台设备是否在线、来源公钥是否登记，以及目标账号是否已授权")
+			if endpoint == "enroll" {
+				return result, errors.New("请检查设备是否在线，或在管理页重新生成安装命令")
+			}
+			return result, errors.New("请检查两台设备是否在线、来源公钥是否登记，以及目标账号是否已授权")
 		case 401:
-			return "", errors.New("签名无效或设备时钟偏差超过 60 秒")
+			return result, errors.New("签名无效或设备时钟偏差超过 60 秒")
+		case 409:
+			return result, errors.New("此设备已登记其他公钥，请先核对管理页上的指纹")
 		default:
-			return "", fmt.Errorf("签发失败，HTTP %d", resp.StatusCode)
+			return result, fmt.Errorf("SSH 服务请求失败，HTTP %d", resp.StatusCode)
 		}
 	}
-	var result struct{ Certificate string }
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 16384)).Decode(&result); err != nil {
-		return "", err
-	}
-	return result.Certificate, nil
+	err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result)
+	return result, err
 }
 
 func valid(text, user string, signer ssh.Signer) bool {
@@ -134,6 +147,12 @@ func run(args []string) error {
 		return err
 	}
 	dir := filepath.Join(home, ".ssh", "ictp")
+	if args[0] == "setup" {
+		if len(args) != 4 {
+			return errors.New(usage)
+		}
+		return setup(dir, args[1], args[2], args[3])
+	}
 	if args[0] == "init" {
 		if len(args) != 2 {
 			return errors.New(usage)
@@ -157,19 +176,6 @@ func run(args []string) error {
 		fmt.Fprintln(os.Stderr, ssh.FingerprintSHA256(signer.PublicKey()))
 		return nil
 	}
-	mode := "ssh"
-	if len(args) == 2 && (args[0] == "cert" || args[0] == "config") {
-		mode, args = args[0], args[1:]
-	}
-	if len(args) != 1 {
-		return errors.New(usage)
-	}
-	user, host, _ := strings.Cut(args[0], "@")
-	addr, err := netip.ParseAddr(host)
-	if err != nil || addr.Zone() != "" || !account.MatchString(user) || (!netip.MustParsePrefix("100.64.0.0/10").Contains(addr) && !netip.MustParsePrefix("fd7a:115c:a1e0::/48").Contains(addr)) {
-		return errors.New("请指定系统用户名和 Tailscale 虚拟 IP")
-	}
-	ip := addr.String()
 	server, err := os.ReadFile(filepath.Join(dir, "server"))
 	if err != nil {
 		return err
@@ -178,48 +184,41 @@ func run(args []string) error {
 	if !strings.HasPrefix(origin, "https://") {
 		return errors.New("签发服务必须使用 HTTPS")
 	}
-	cache := fmt.Sprintf("%x-cert.pub", sha256.Sum256([]byte(origin+"|"+user+"@"+ip)))
+	if len(args) == 1 && args[0] == "sync" {
+		return syncTargets(dir, origin, signer)
+	}
+	mode := "ssh"
+	if len(args) == 2 && (args[0] == "cert" || args[0] == "config") {
+		mode, args = args[0], args[1:]
+	}
+	if len(args) != 1 {
+		return errors.New(usage)
+	}
+	user, ip, err := parseTarget(args[0])
+	if err != nil {
+		return errors.New("请指定系统用户名和 Tailscale 虚拟 IP")
+	}
+	cache := cacheName(origin, user, ip)
 	path := filepath.Join(dir, cache)
 	if mode == "config" {
-		exe, err := os.Executable()
+		exe, err := executable()
 		if err != nil {
 			return err
 		}
-		// Match exec runs in a shell. Windows OpenSSH 9.5 doesn't parse
-		// escaped double quotes around the executable inside this directive.
-		exe = filepath.ToSlash(exe)
-		if runtime.GOOS == "windows" {
-			if !regexp.MustCompile(`^[a-zA-Z]:/[a-zA-Z0-9_./-]+$`).MatchString(exe) {
-				return errors.New("生成 SSH 配置前，请将 ictp-ssh.exe 放到只含英文、数字、点、下划线或短横线的本地路径，或直接用 ictp-ssh 登录")
-			}
-		} else {
-			if strings.ContainsAny(exe, "'\"%\\\r\n") {
-				return errors.New("路径含 SSH 配置不支持的字符，请移动程序或直接用 ictp-ssh 登录")
-			}
-			exe = "'" + exe + "'"
-		}
-		fmt.Printf("Match originalhost %s user %s exec \"%s cert %s@%s\"\n    IdentityFile ~/.ssh/ictp/identity\n    CertificateFile ~/.ssh/ictp/%s\n    IdentitiesOnly yes\nMatch all\n", ip, user, exe, user, ip, cache)
+		fmt.Print(stanza(exe, user, ip, cache))
 		return nil
 	}
 	cached, _ := os.ReadFile(path)
 	if !valid(string(cached), user, signer) {
-		text, err := request(origin, ip, user, signer)
+		result, err := post(origin, "sign", "ictp-ssh-v1\n"+ip+"\n"+user, map[string]any{"ip": ip, "user": user}, signer)
 		if err != nil {
 			return err
 		}
+		text := result.Certificate
 		if !valid(text, user, signer) {
 			return errors.New("收到的证书无效或即将过期")
 		}
-		f, err := os.CreateTemp(dir, ".cert-*")
-		if err != nil {
-			return err
-		}
-		defer os.Remove(f.Name())
-		_, err = f.WriteString(text)
-		if err := errors.Join(err, f.Close()); err != nil {
-			return err
-		}
-		if err := os.Rename(f.Name(), path); err != nil {
+		if err := replaceFile(path, []byte(text), 0600); err != nil {
 			return err
 		}
 	}
@@ -230,6 +229,19 @@ func run(args []string) error {
 		"-o", `CertificateFile="`+filepath.ToSlash(path)+`"`, "-i", identity, "-l", user, ip)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return cmd.Run()
+}
+
+func parseTarget(target string) (string, string, error) {
+	user, host, _ := strings.Cut(target, "@")
+	addr, err := netip.ParseAddr(host)
+	if err != nil || addr.Zone() != "" || !account.MatchString(user) || (!netip.MustParsePrefix("100.64.0.0/10").Contains(addr) && !netip.MustParsePrefix("fd7a:115c:a1e0::/48").Contains(addr)) {
+		return "", "", errors.New("无效的 SSH 目标")
+	}
+	return user, addr.String(), nil
+}
+
+func cacheName(origin, user, ip string) string {
+	return fmt.Sprintf("%x-cert.pub", sha256.Sum256([]byte(origin+"|"+user+"@"+ip)))
 }
 
 func main() {

@@ -25,14 +25,15 @@ import (
 // A target trusts only its own issuer. Two machines with the same local
 // username therefore cannot accept each other's certificates.
 type caDevice struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	IPs     []string `json:"ips"`
-	Binding string   `json:"-"`
-	Online  bool     `json:"online"`
-	Stale   bool     `json:"stale,omitempty"`
-	Client  string   `json:"client,omitempty"`
-	Issuer  string   `json:"issuer,omitempty"`
+	ID      string     `json:"id"`
+	Name    string     `json:"name"`
+	IPs     []string   `json:"ips"`
+	Binding string     `json:"-"`
+	Online  bool       `json:"online"`
+	Stale   bool       `json:"stale,omitempty"`
+	Pending *caPending `json:"pending,omitempty"`
+	Client  string     `json:"client,omitempty"`
+	Issuer  string     `json:"issuer,omitempty"`
 }
 
 type caEntry struct {
@@ -53,10 +54,11 @@ type caStore struct {
 }
 
 type consoleCA struct {
-	mu    sync.Mutex
-	dir   string
-	nodes func() map[string]caDevice
-	seen  map[string]int64
+	mu      sync.Mutex
+	dir     string
+	nodes   func() map[string]caDevice
+	seen    map[string]int64
+	invites map[string]caInvite
 }
 
 func newConsoleCA(h *Headscale) *consoleCA {
@@ -156,8 +158,9 @@ var caUsername = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_.-]{0,63}$`)
 
 type caAction struct {
 	caGrant
-	Action string `json:"action"`
-	Public string `json:"public"`
+	Action  string `json:"action"`
+	Public  string `json:"public"`
+	Request string `json:"request"`
 }
 
 func (s *caStore) update(a caAction, nodes map[string]caDevice) string {
@@ -231,7 +234,13 @@ func (ca *consoleCA) admin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nodes := ca.nodes()
+	ca.pruneInvites(nodes)
 	if r.Method == http.MethodPost {
+		if a.Action == "invite" || a.Action == "approve" || a.Action == "reject" {
+			if ca.registration(w, &a, nodes, s) {
+				return
+			}
+		}
 		if msg := s.update(a, nodes); msg != "" {
 			caError(w, 400, msg)
 			return
@@ -239,6 +248,9 @@ func (ca *consoleCA) admin(w http.ResponseWriter, r *http.Request) {
 		if ca.save(s) != nil {
 			caError(w, 503, "无法保存 SSH CA 配置。")
 			return
+		}
+		if a.Action == "bind" || a.Action == "unbind" {
+			delete(ca.invites, a.Source)
 		}
 		log.Info().Str("action", a.Action).Str("source", a.Source).Str("target", a.Target).Str("account", a.User).Msg("SSH CA policy changed")
 	}
@@ -252,6 +264,7 @@ func (ca *consoleCA) admin(w http.ResponseWriter, r *http.Request) {
 	}
 	for id, node := range nodes {
 		entry := s.known(node)
+		node.Pending = ca.invites[id].Pending
 		if entry.Client != "" {
 			if pub, err := clientKey(entry.Client); err == nil {
 				node.Client = ssh.FingerprintSHA256(pub)
@@ -281,15 +294,21 @@ type caRequest struct {
 
 func (req caRequest) verify(now int64) (ssh.PublicKey, bool) {
 	ip, err := netip.ParseAddr(req.IP)
-	if err != nil || ip.String() != req.IP || ip.Zone() != "" || !caUsername.MatchString(req.User) ||
-		req.Time < now-60 || req.Time > now+60 || len(req.Nonce) != 32 {
+	if err != nil || ip.String() != req.IP || ip.Zone() != "" || !caUsername.MatchString(req.User) {
+		return nil, false
+	}
+	return req.verifyProof(now, "ictp-ssh-v1\n"+req.IP+"\n"+req.User)
+}
+
+func (req caRequest) verifyProof(now int64, prefix string) (ssh.PublicKey, bool) {
+	if req.Time < now-60 || req.Time > now+60 || len(req.Nonce) != 32 {
 		return nil, false
 	}
 	pub, err := clientKey(req.Public)
 	if err != nil || req.Public != strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub))) {
 		return nil, false
 	}
-	body := fmt.Sprintf("ictp-ssh-v1\n%s\n%s\n%d\n%s", req.IP, req.User, req.Time, req.Nonce)
+	body := fmt.Sprintf("%s\n%d\n%s", prefix, req.Time, req.Nonce)
 	err = pub.Verify([]byte(body), &ssh.Signature{Format: ssh.KeyAlgoED25519, Blob: req.Proof})
 	return pub, err == nil
 }
@@ -349,12 +368,7 @@ func (ca *consoleCA) sign(w http.ResponseWriter, r *http.Request) {
 		caError(w, 503, "issuer unavailable")
 		return
 	}
-	for nonce, expiry := range ca.seen {
-		if expiry < now {
-			delete(ca.seen, nonce)
-		}
-	}
-	if _, used := ca.seen[req.Nonce]; used || len(ca.seen) >= 4096 {
+	if ca.duplicate(req, now) {
 		caError(w, 429, "duplicate request or busy")
 		return
 	}

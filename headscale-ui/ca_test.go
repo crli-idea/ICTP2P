@@ -92,4 +92,47 @@ func TestConsoleCA(t *testing.T) {
 	post(ca.admin, caAction{Action: "reset", caGrant: grant}, 200)
 	post(ca.admin, caAction{Action: "trust", caGrant: grant}, 200)
 	post(ca.sign, request("100.64.0.2", "tester"), 403)
+
+	// Invitations cannot outlive a device identity change or be used twice.
+	post(ca.admin, caAction{Action: "unbind", caGrant: grant}, 200)
+	invite := func() string {
+		var reply struct{ Code string }
+		require.NoError(t, json.Unmarshal(post(ca.admin, caAction{Action: "invite", caGrant: grant}, 200), &reply))
+		return reply.Code
+	}
+	proof := func(prefix string) caRequest {
+		r := request("100.64.0.1", "")
+		r.Proof = ed25519.Sign(key, []byte(fmt.Sprintf("%s\n%d\n%s", prefix, r.Time, r.Nonce)))
+		return r
+	}
+	enroll := func(code string, status int) {
+		post(ca.enroll, struct {
+			caRequest
+			Code string
+		}{proof("ictp-ssh-enroll-v1\n" + code + "\n100.64.0.1"), code}, status)
+	}
+	first := invite()
+	code := invite()
+	enroll(first, 403)
+	enroll(code, 200)
+	enroll(code, 403)
+	post(ca.targets, proof("ictp-ssh-targets-v1"), 403)
+	id := ca.invites["1"].Pending.ID
+	post(ca.admin, caAction{Action: "approve", caGrant: grant, Request: "wrong"}, 409)
+	post(ca.admin, caAction{Action: "reject", caGrant: grant, Request: id}, 200)
+	post(ca.admin, caAction{Action: "approve", caGrant: grant, Request: id}, 409)
+	code = invite()
+	devices["1"] = caDevice{ID: "1", Binding: "new-owner", Online: true, IPs: original.IPs}
+	enroll(code, 403)
+	devices["1"] = original
+	enroll(code, 403)
+	code = invite()
+	enroll(code, 200)
+	post(ca.admin, caAction{Action: "approve", caGrant: grant, Request: ca.invites["1"].Pending.ID}, 200)
+	require.JSONEq(t, `{"targets":[]}`, string(post(ca.targets, proof("ictp-ssh-targets-v1"), 200)))
+	post(ca.admin, caAction{Action: "grant", caGrant: grant}, 200)
+	list := proof("ictp-ssh-targets-v1")
+	require.JSONEq(t, `{"targets":["tester@100.64.0.2"]}`, string(post(ca.targets, list, 200)))
+	post(ca.targets, list, 429)
+	post(ca.targets, request("100.64.0.2", "tester"), 401)
 }

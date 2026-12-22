@@ -324,6 +324,83 @@ async function changeCA(body) {
   return 'SSH 授权配置已保存。';
 }
 
+function installCommand(file, hash, ip, code) {
+  if (!/^https:\/\/[a-z0-9.:[\]-]+$/i.test(location.origin) || !/^[a-f0-9:.]+$/i.test(ip) ||
+      !/^[a-z0-9]{20,80}$/i.test(code) || !/^[a-f0-9]{64}$/i.test(hash) ||
+      !/^ictp-ssh-(linux|darwin|windows)-(amd64|arm64)(\.exe)?$/.test(file)) {
+    throw new Error('安装参数无效，请检查 HTTPS 地址和下载文件。');
+  }
+  const url = `${location.origin}/console/downloads/${file}`;
+  const args = `setup '${location.origin}' '${ip}' '${code}'`;
+  if (file.endsWith('.exe')) {
+    return `& { $ErrorActionPreference='Stop'; $ictpFile=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString()+'.exe'); try { Invoke-WebRequest -UseBasicParsing -Uri '${url}' -OutFile $ictpFile; if ((Get-FileHash -Algorithm SHA256 -LiteralPath $ictpFile).Hash -ne '${hash}') { throw 'SHA256 mismatch' }; & $ictpFile ${args}; if ($LASTEXITCODE -ne 0) { throw 'Setup failed' } } finally { if (Test-Path -LiteralPath $ictpFile) { Remove-Item -LiteralPath $ictpFile } } }`;
+  }
+  const checksum = file.includes('darwin') ? 'shasum -a 256' : 'sha256sum';
+  return `(set -eu; d=$(mktemp -d); trap 'rm -f "$d/ictp-ssh"; rmdir "$d"' EXIT; curl -fsS '${url}' -o "$d/ictp-ssh"; printf '%s  %s\\n' '${hash}' "$d/ictp-ssh" | ${checksum} -c -; chmod 700 "$d/ictp-ssh"; "$d/ictp-ssh" ${args})`;
+}
+
+function installSSH() {
+  const devices = Object.values(data.devices).filter(d=>!d.stale && !d.pending && d.ips.length);
+  const source = document.createElement('select');
+  const platform = document.createElement('select');
+  source.id = 'install-source';
+  platform.id = 'install-platform';
+  source.required = true;
+  source.add(new Option('选择发起 SSH 的设备',''));
+  for (const d of devices) source.add(new Option(`${d.name} · ${d.ips[0]}`,d.id));
+  for (const [os,label] of [['windows','Windows'],['linux','Linux'],['darwin','macOS']]) {
+    for (const arch of ['amd64','arm64']) {
+      platform.add(new Option(`${label} · ${arch==='amd64'?'x64':'ARM64'}`,`ictp-ssh-${os}-${arch}${os==='windows'?'.exe':''}`));
+    }
+  }
+  const download = element('a','');
+  download.className = 'download';
+  platform.onchange = () => {
+    download.download = platform.value;
+    download.href = `/console/downloads/${platform.value}`;
+    download.textContent = `单独下载 ${platform.value}`;
+  };
+  platform.onchange();
+  edit('安装 SSH 客户端','生成安装命令',async()=>{
+    const d = devices.find(device=>device.id===source.value);
+    const file = platform.value;
+    const sums = await fetch('/console/downloads/SHA256SUMS',{cache:'no-store',redirect:'error'});
+    if (!sums.ok) throw new Error('无法读取下载校验值。');
+    const checksum = (await sums.text()).split('\n').find(line=>line.endsWith(`  ${file}`))?.split(' ')[0];
+    if (!checksum) throw new Error('所选安装包暂不可用。');
+    const result = await api('ssh-ca',{action:'invite',source:d.id});
+    if (!session) return;
+    const cmd = installCommand(file,checksum,d.ips[0],result.code);
+    const output = element('code',cmd);
+    output.className = 'request-code';
+    output.id = 'install-command';
+    fields.replaceChildren(element('p',`在 ${d.name} 的${file.endsWith('.exe')?' PowerShell':'终端'}中执行。命令仅限本机使用一次，有效至 ${formatTime(result.expires)}。`),
+      output,element('p','完成后关闭此窗口，刷新页面，核对公钥指纹。已登记的同一把密钥无需再次审批。'));
+    showingKey = true;
+    find('#submit').textContent = '复制命令';
+    find('#close').textContent = '关闭';
+    action = async()=>{
+      await navigator.clipboard.writeText(cmd);
+      find('#submit').textContent = '已复制';
+    };
+  });
+  const srcLabel = element('label','来源设备');
+  const osLabel = element('label','系统和架构');
+  srcLabel.htmlFor = source.id;
+  osLabel.htmlFor = platform.id;
+  fields.append(element('p','设备需已连接 Tailscale 并安装 OpenSSH。命令会校验下载文件，备份原有 SSH 配置并启用自动取证。'),
+    srcLabel,source,osLabel,platform,download,element('small','生成新命令会使该设备之前未使用的安装命令失效。'));
+}
+
+function reviewClient(device,approve) {
+  const pending = device.pending;
+  edit(approve?'批准公钥登记':'拒绝公钥登记',approve?'指纹一致，批准登记':'确认拒绝',()=>changeCA({
+    action:approve?'approve':'reject',source:device.id,request:pending.id
+  }));
+  fields.append(element('p',`请与 ${device.name} 安装完成后显示的指纹核对。`),element('code',pending.fingerprint),
+    element('p','登记公钥后仍需单独添加目标账号授权。'));
+}
+
 function editClient(device) {
   if (device.client) {
     edit('移除来源公钥', '移除公钥和授权', () => changeCA({action:'unbind',source:device.id}));
@@ -380,6 +457,11 @@ function renderCA() {
         edit('清理 SSH 身份','清理公钥、CA 和授权',()=>changeCA({action:'reset',target:device.id}));
         fields.append(element('p',`清理 ${device.name} 的旧来源公钥、签发密钥和双向授权。请同时从目标机器移除旧 CA 公钥。`));
       }));
+    } else if (device.pending) {
+      const prompt = element('p',`待核对公钥 · ${formatTime(device.pending.expires)} 前处理`);
+      prompt.className = 'pending-key';
+      info.append(prompt,element('code',device.pending.fingerprint));
+      actions.append(button('拒绝',()=>reviewClient(device,false)),button('核对并批准',()=>reviewClient(device,true)));
     } else {
       actions.append(button(device.client?'移除公钥':'登记来源公钥',()=>editClient(device)),
         button(device.issuer?'查看 CA 公钥':'创建目标 CA',()=>editIssuer(device)));
@@ -665,6 +747,7 @@ find('#copy-command').onclick = async event => {
 };
 document.addEventListener('visibilitychange', refreshInbox);
 find('#join').onclick = () => registerDevice();
+find('#install-ssh').onclick = installSSH;
 find('#add').onclick = () => view === 'ca' ? grantCA() : view === 'users' ? addUser() : createKey();
 find('#auth').onsubmit = async event => {
   event.preventDefault();

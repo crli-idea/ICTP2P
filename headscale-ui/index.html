@@ -70,15 +70,18 @@
           <button data-view="ca" aria-pressed="false">SSH 授权</button>
         </nav>
         <div id="ca-settings" hidden>
-          <h2>SSH 短期证书</h2>
+          <div class="inbox-heading">
+            <h2>SSH 短期证书</h2>
+            <button id="install-ssh" type="button">安装 SSH 客户端</button>
+          </div>
           <p>为命令行 SSH 配置免密登录。每张证书有效 5 分钟。撤销后停止签发，已签发的证书到期后失效，现有会话会保留。</p>
           <details>
             <summary>首次配置</summary>
-            <p>1. 在来源设备运行以下命令，将输出的 ssh-ed25519 公钥登记在这台设备名下。</p>
+            <p>1. 点“安装 SSH 客户端”，在发起连接的电脑执行安装命令。刷新页面，核对公钥指纹并批准登记。</p>
+            <p>已手动安装客户端的设备也可以运行以下命令，手动登记公钥。</p>
             <code id="ca-init"></code>
             <p>2. 为目标设备创建专属 CA。将 CA 公钥保存到目标设备，按提示配置 OpenSSH，再重启 sshd。</p>
-            <p>3. 添加授权，选择两台设备和目标系统账号。授权后，使用 ictp-ssh 用户名@虚拟IP 登录。</p>
-            <p>4. 如需直接使用 ssh，运行 ictp-ssh config 用户名@虚拟IP，将输出放到本机 ~/.ssh/config 开头。首次连接请核对主机指纹。</p>
+            <p>3. 添加授权，选择两台设备和目标系统账号。安装命令已配置自动取证，直接运行 ssh 用户名@虚拟IP。首次连接请核对主机指纹。</p>
           </details>
           <div id="ca-devices"></div>
         </div>
