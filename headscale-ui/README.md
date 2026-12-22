@@ -16,6 +16,20 @@ docker build -t localhost/ictp-headscale:0.29.8-6 ./headscale-ui
 
 在 `/console/` 用 Headscale 管理员 API 密钥登录。管理页提供设备入网审批、扫码、注册链接、用户和一次性密钥管理。重命名更新 Headscale 的设备名称，启用 MagicDNS 时同步影响 DNS 名称。
 
+### 同一用户的设备互通
+
+本项目用一个 Headscale 用户代表一个独立网络。把 [policy.hujson](policy.hujson) 放在服务器挂载到 `/etc/headscale` 的配置目录中，在 `config.yaml` 中设置以下内容。
+
+```yaml
+policy:
+  mode: file
+  path: /etc/headscale/policy.hujson
+```
+
+首次启用或变更文件路径时重启 Headscale。后续修改同一路径中的规则，先用 `headscale policy check -f /etc/headscale/policy.hujson` 校验，再向 Headscale 发送 `SIGHUP` 重载。此文件只允许同一用户的无标签设备相互访问。不同用户的设备、带标签设备和子网路由没有额外放行规则。组网审批时选对用户，网页临时节点也要使用与目标一致的入网身份。
+
+加入网络无需登记 SSH 公钥。只用浏览器发起 Web SSH 的电脑无需安装本地客户端。通过命令行发起 SSH CA 登录的 Windows、Linux 或容器需登记来源公钥，作为 SSH 目标的电脑需让 OpenSSH 信任自己的 CA。上述 SSH 登录权限须分别授权。
+
 在已上线设备旁点 **Web SSH**，保持管理页打开。核对目标设备的主机指纹后再确认登录。
 
 - **SSH CA** 免密登录无需安装浏览器插件。先按下文第 2 步配置目标 OpenSSH 的 CA 信任，在 **SSH 授权 → 添加授权** 选择 **Web SSH · 入网用户**、目标设备及系统账号。若只有一组匹配项，网页自动选中身份并填入账号。点 **使用 SSH CA 连接** 后，浏览器生成一次性 Ed25519 密钥，管理页将公钥提交给 `POST /api/v1/ssh-ca/web`。服务核对管理员身份、入网密钥 ID、实际在线的临时节点、所属用户、目标和账号授权，只向这次会话的来源 IP 签发 5 分钟证书。临时私钥留在浏览器内存中。证书失败时不会自动改用密码。
