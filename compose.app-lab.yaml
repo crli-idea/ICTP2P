@@ -1,0 +1,10 @@
+# Use the same application-only network stack as the Windows ZIP.
+x-app: &app
+  environment:
+    ICTP_MODE: app
+  volumes:
+    - ./artifacts/mesh-linux/bin/ictp-tunnel:/usr/local/lib/ictp/ictp-tunnel:ro
+
+services:
+  home: *app
+  peer-a: *app

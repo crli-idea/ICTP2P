@@ -1,0 +1,13 @@
+[Unit]
+Description=ICTP2P EasyTier discovery only
+After=network-online.target
+
+[Service]
+EnvironmentFile=%h/.local/share/ictp-seed/seed.env
+ExecStart=/usr/bin/podman run --rm --name ictp-seed --pull=never --read-only --cap-drop=all --security-opt=no-new-privileges --pids-limit=64 --memory=96m --cpus=0.5 --log-driver=none -e ET_NETWORK_SECRET -p 11010:11010/udp -p 127.0.0.1:11010:11010/tcp localhost/ictp-seed:2.7.2
+ExecStop=/usr/bin/podman stop --ignore -t 5 ictp-seed
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

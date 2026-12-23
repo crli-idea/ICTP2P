@@ -41,13 +41,18 @@ export function json(res, value, status = 200) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
   res.end(JSON.stringify(value));
 }
-export async function request(url, token, { body, method = body ? 'POST' : 'GET', signal, timeout = 15000, ...rest } = {}) {
-  const res = await fetch(url, {
+export function peerRequest(config, url, options) {
+  return request(url, config.token, options, config.peerFetch);
+}
+export async function request(url, token, { body, method = body ? 'POST' : 'GET', signal, timeout = 15000, ...rest } = {}, transport = fetch) {
+  const res = await transport(url, {
     ...rest, method, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
     headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}), ...rest.headers },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
-  if (!res.ok) throw new Error(`${new URL(url).pathname}: ${res.status} ${(await res.text()).slice(0,400)}`);
+  if (!res.ok) {
+    throw Object.assign(new Error(`${new URL(url).pathname}: ${res.status} ${(await res.text()).slice(0,400)}`), {httpStatus:res.status});
+  }
   return res.json();
 }
 export async function loadJSON(path, fallback) {

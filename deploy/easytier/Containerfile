@@ -1,0 +1,5 @@
+FROM scratch
+COPY easytier-core /easytier-core
+USER 65532:65532
+ENTRYPOINT ["/easytier-core"]
+CMD ["--network-name","ictp-seed","--hostname","ictp-seed","--no-tun","--disable-ipv6","--disable-upnp","--stun-servers","--listeners","udp://0.0.0.0:11010","tcp://0.0.0.0:11010","--rpc-portal","127.0.0.1:15888","--relay-network-whitelist","--relay-all-peer-rpc","--disable-relay-data","--disable-relay-quic","--disable-relay-kcp","--tcp-whitelist","0","--udp-whitelist","0"]

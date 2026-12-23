@@ -1,0 +1,113 @@
+name: ictp2p-wan-lab
+
+x-image: &image
+  image: ictp2p-node:wan-lab
+  build:
+    context: .
+    dockerfile: scripts/container-lab.Dockerfile
+    additional_contexts:
+      node-dist: ./artifacts/node-dist
+
+x-node: &node
+  <<: *image
+  cap_add: [NET_ADMIN]
+  command: [node, scripts/container-lab-node.js]
+  environment: &node-env
+    ICTP_TOKEN: ictp2p-wan-lab-token
+    ICTP_CONTROL_URL: http://198.18.0.10:8791
+
+x-gateway: &gateway
+  <<: *image
+  cap_add: [NET_ADMIN]
+  sysctls:
+    net.ipv4.ip_forward: "1"
+  command: [node, scripts/container-wan-gateway.js]
+
+services:
+  control:
+    <<: *image
+    cap_add: [NET_ADMIN]
+    command: [node, scripts/container-lab-control.js]
+    environment:
+      ICTP_CONTROL_MEMBERS: '{"home":{"ip":"10.203.0.1","token":"wan-home-enrollment-001"},"peer-a":{"ip":"10.203.0.2","token":"wan-peer-enrollment-001"}}'
+      ICTP_CONTROL_WG_ENDPOINT: 198.18.0.10:51820
+    volumes: [control-data:/data]
+    networks:
+      public: {ipv4_address: 198.18.0.10}
+    ports: ["127.0.0.1:18891:8791"]
+
+  origin:
+    <<: *image
+    command: [node, scripts/container-lab-origin.js]
+    networks:
+      public: {ipv4_address: 198.18.0.20}
+    ports: ["127.0.0.1:18890:8790"]
+
+  gateway-home:
+    <<: *gateway
+    environment:
+      ICTP_LAN_CIDR: 172.28.1.0/24
+      ICTP_LAN_NODE: 172.28.1.10
+      ICTP_WAN_IP: 198.18.0.101
+      ICTP_NAT_FORWARD: ${ICTP_NAT_FORWARD:-0}
+      ICTP_WAN_LATENCY_MS: ${ICTP_WAN_LATENCY_MS:-25}
+      ICTP_WAN_LOSS_PCT: ${ICTP_WAN_LOSS_PCT:-0}
+    networks:
+      public: {ipv4_address: 198.18.0.101}
+      home_lan: {ipv4_address: 172.28.1.1}
+
+  gateway-peer:
+    <<: *gateway
+    environment:
+      ICTP_LAN_CIDR: 172.28.2.0/24
+      ICTP_LAN_NODE: 172.28.2.10
+      ICTP_WAN_IP: 198.18.0.102
+      ICTP_NAT_FORWARD: ${ICTP_NAT_FORWARD:-0}
+      ICTP_WAN_LATENCY_MS: ${ICTP_WAN_LATENCY_MS:-25}
+      ICTP_WAN_LOSS_PCT: ${ICTP_WAN_LOSS_PCT:-0}
+    networks:
+      public: {ipv4_address: 198.18.0.102}
+      peer_lan: {ipv4_address: 172.28.2.1}
+
+  home:
+    <<: *node
+    depends_on: [control, gateway-home]
+    environment:
+      <<: *node-env
+      ICTP_DEVICE_ID: home
+      ICTP_DEVICE_TOKEN: wan-home-enrollment-001
+      ICTP_GATEWAY: 172.28.1.1
+      ICTP_AUTO_PUNCH: "1"
+    networks:
+      home_lan: {ipv4_address: 172.28.1.10}
+    ports: ["127.0.0.1:18887:8787"]
+    volumes: [home-data:/data]
+
+  peer-a:
+    <<: *node
+    depends_on: [control, gateway-peer]
+    environment:
+      <<: *node-env
+      ICTP_DEVICE_ID: peer-a
+      ICTP_DEVICE_TOKEN: wan-peer-enrollment-001
+      ICTP_GATEWAY: 172.28.2.1
+      ICTP_AUTO_PUNCH: "1"
+    networks:
+      peer_lan: {ipv4_address: 172.28.2.10}
+    volumes: [peer-data:/data]
+
+networks:
+  public:
+    ipam:
+      config: [{subnet: 198.18.0.0/24}]
+  home_lan:
+    ipam:
+      config: [{subnet: 172.28.1.0/24, gateway: 172.28.1.254}]
+  peer_lan:
+    ipam:
+      config: [{subnet: 172.28.2.0/24, gateway: 172.28.2.254}]
+
+volumes:
+  control-data:
+  home-data:
+  peer-data:

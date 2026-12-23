@@ -3,7 +3,7 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { equalToken, identifier, invariant, json, loadJSON, publicError, request, Store, endpoint } from './common.js';
+import { equalToken, identifier, invariant, json, loadJSON, publicError, peerRequest, Store, endpoint } from './common.js';
 import { Peer } from './peer.js';
 import { Coordinator } from './coordinator.js';
 
@@ -20,6 +20,8 @@ export async function startRuntime(options={}) {
   const config={id,token,role,dataDir,host,name:options.name || (role === 'coordinator' ? '聚合主机':'下载节点'),upMbps:options.upMbps ?? 100,downMbps:options.downMbps ?? 300,allowDownload:options.allowDownload !== false,coordinator:options.coordinator ? endpoint(options.coordinator) : undefined};
   invariant(config.upMbps >= 0.01 && config.upMbps <= 100000 && config.downMbps >= 0.01 && config.downMbps <= 100000,'Bandwidth limits must be between 0.01 and 100000 Mbps');
   invariant(role !== 'agent' || config.coordinator,'Agent requires --coordinator');
+  config.peerFetch=options.peerFetch ?? ((url,init) => fetch(url,{...init,redirect:'error'}));
+  config.pullTransfers=options.pullTransfers===true;
   const coordinator=role === 'coordinator' ? new Coordinator(config) : null;
   const peer=new Peer(config,coordinator ? event => coordinator.event(event) : undefined);await peer.init();
   const server=createServer({maxHeaderSize:32768},async(req,res) => {
@@ -44,15 +46,29 @@ export async function startRuntime(options={}) {
   const port=server.address().port;
   if (!options.advertise && !['127.0.0.1','localhost','::1'].includes(host)) {await new Promise(r => server.close(r));throw new Error('Binding to a network interface requires --advertise with an address reachable by the other peers');}
   config.url=endpoint(options.advertise || `http://127.0.0.1:${port}`);
-  if (coordinator) await coordinator.init(peer);
+  config.connectionId=randomUUID();
+  try {
+    await options.onBound?.(port);
+    if (coordinator) await coordinator.init(peer);
+  } catch(error) {
+    server.closeAllConnections();
+    server.close();
+    throw error;
+  }
+  let registered=false;
   let heartbeat;
   const register=async() => {
-    try {await request(config.coordinator+'/api/register',token,{body:peer.info(),timeout:4000});}
-    catch(e) {console.error('Registration:',publicError(e));}
+    try {await peerRequest(config,config.coordinator+'/api/register',{body:peer.info(),timeout:4000});registered=true;}
+    catch(e) {
+      registered=false;
+      config.connectionId=randomUUID();
+      console.error('Registration:',publicError(e));
+    }
   };
   if (!coordinator) {await register();heartbeat=setInterval(register,5000);heartbeat.unref();}
   let closed=false;
   return {config,peer,coordinator,server,url:config.url,port,
+    get registered() {return registered;},
     async close() {
       if (closed) return;closed=true;clearInterval(heartbeat);await coordinator?.stop();await peer.stop();
       server.closeAllConnections();await new Promise(r => server.close(r));await peer.sink.store.chain.catch(() => {});

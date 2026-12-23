@@ -1,0 +1,83 @@
+name: ictp2p-lab
+
+x-image: &image
+  image: ictp2p-node:lab
+  build:
+    context: .
+    dockerfile: scripts/container-lab.Dockerfile
+    additional_contexts:
+      node-dist: ./artifacts/node-dist
+
+x-node-env: &node-env
+  ICTP_TOKEN: ictp2p-local-lab-token
+  ICTP_CONTROL_URL: http://control:8791
+
+x-node: &node
+  <<: *image
+  cap_add: [NET_ADMIN]
+  command: [node, scripts/container-lab-node.js]
+  depends_on: [control]
+
+services:
+  control:
+    <<: *image
+    command: [node, scripts/container-lab-control.js]
+    environment:
+      ICTP_CONTROL_MEMBERS: '{"home":{"ip":"10.203.0.1","token":"lab-home-enrollment-001"},"peer-a":{"ip":"10.203.0.2","token":"lab-peer-a-enrollment-001"},"peer-b":{"ip":"10.203.0.3","token":"lab-peer-b-enrollment-001"},"peer-c":{"ip":"10.203.0.4","token":"lab-peer-c-enrollment-001"},"peer-d":{"ip":"10.203.0.5","token":"lab-peer-d-enrollment-001"}}'
+    volumes: [control-data:/data]
+    ports: ["127.0.0.1:18791:8791"]
+
+  origin:
+    <<: *image
+    cap_add: [NET_ADMIN]
+    command: [node, scripts/container-lab-origin.js]
+    ports: ["127.0.0.1:18790:8790"]
+
+  home:
+    <<: *node
+    environment:
+      <<: *node-env
+      ICTP_DEVICE_ID: home
+      ICTP_DEVICE_TOKEN: lab-home-enrollment-001
+    ports: ["127.0.0.1:18787:8787"]
+    volumes: [home-data:/data]
+
+  peer-a:
+    <<: *node
+    environment:
+      <<: *node-env
+      ICTP_DEVICE_ID: peer-a
+      ICTP_DEVICE_TOKEN: lab-peer-a-enrollment-001
+    volumes: [peer-a-data:/data]
+
+  peer-b:
+    <<: *node
+    environment:
+      <<: *node-env
+      ICTP_DEVICE_ID: peer-b
+      ICTP_DEVICE_TOKEN: lab-peer-b-enrollment-001
+    volumes: [peer-b-data:/data]
+
+  peer-c:
+    <<: *node
+    environment:
+      <<: *node-env
+      ICTP_DEVICE_ID: peer-c
+      ICTP_DEVICE_TOKEN: lab-peer-c-enrollment-001
+    volumes: [peer-c-data:/data]
+
+  peer-d:
+    <<: *node
+    environment:
+      <<: *node-env
+      ICTP_DEVICE_ID: peer-d
+      ICTP_DEVICE_TOKEN: lab-peer-d-enrollment-001
+    volumes: [peer-d-data:/data]
+
+volumes:
+  control-data:
+  home-data:
+  peer-a-data:
+  peer-b-data:
+  peer-c-data:
+  peer-d-data:

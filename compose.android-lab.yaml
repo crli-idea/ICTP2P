@@ -1,0 +1,31 @@
+name: ictp-android-lab
+services:
+  android:
+    image: ictp-android:api30
+    build:
+      context: ./scripts/android-lab
+      additional_contexts:
+        sdk: ./artifacts/vm/android
+    init: true
+    environment:
+      ANDROID_I_WANT_MY_TCG: "yes"
+      ANDROID_EMU_ENABLE_CRASH_REPORTING: "0"
+    cpus: 4.0
+    mem_limit: 3300m
+    memswap_limit: 5g
+    shm_size: 256m
+    ports:
+      - "127.0.0.1:15555:15555"
+      - "127.0.0.1:18007:18007"
+    volumes:
+      - android-data:/data
+      - ./scripts/android-lab:/lab:ro
+    healthcheck:
+      test: ["CMD-SHELL", "test \"$$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r')\" = 1 && python3 -c 'import socket; socket.create_connection((\"127.0.0.1\",18007),2).close()'"]
+      interval: 20s
+      timeout: 18s
+      start_period: 30m
+      retries: 3
+    stop_grace_period: 45s
+volumes:
+  android-data:

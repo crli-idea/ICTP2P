@@ -1,0 +1,98 @@
+name: ictp2p-mesh-lab
+
+x-service: &service
+  image: ictp2p-node:mesh
+  cap_add: [NET_ADMIN]
+
+x-node: &node
+  <<: *service
+  command: [node, scripts/mesh-node.js]
+  environment: &node-env
+    ICTP_MODE: managed
+    ICTP_TOKEN: disposable-mesh-lab-token
+    ICTP_CONTROL_URL: http://198.18.1.10:8791
+
+x-gateway: &gateway
+  <<: *service
+  command: [node, scripts/container-wan-gateway.js]
+  sysctls:
+    net.ipv4.ip_forward: "1"
+  environment: &gateway-env
+    ICTP_GO_LAB: "1"
+    ICTP_NAT_FORWARD: "0"
+    ICTP_WAN_LATENCY_MS: "25"
+    ICTP_WAN_LOSS_PCT: ${ICTP_WAN_LOSS_PCT:-0}
+
+services:
+  control:
+    <<: *service
+    command: [/usr/local/lib/ictp/control, -lab-http]
+    environment:
+      ICTP_CONTROL_MEMBERS: '{"home":{"group":"lab","ip":"10.203.0.1","token":"lab-home-enrollment-001"},"peer-a":{"group":"lab","ip":"10.203.0.2","token":"lab-peer-enrollment-001"}}'
+      ICTP_CONTROL_WG_ENDPOINT: 198.18.1.10:51820
+    volumes: [control-data:/data]
+    networks:
+      public: {ipv4_address: 198.18.1.10}
+  origin:
+    image: ictp2p-node:mesh
+    command: [node, scripts/container-lab-origin.js]
+    networks:
+      public: {ipv4_address: 198.18.1.20}
+  gateway-home:
+    <<: *gateway
+    environment:
+      <<: *gateway-env
+      ICTP_LAN_CIDR: 172.29.1.0/24
+      ICTP_LAN_NODE: 172.29.1.10
+      ICTP_WAN_IP: 198.18.1.101
+    networks:
+      public: {ipv4_address: 198.18.1.101}
+      home_lan: {ipv4_address: 172.29.1.1}
+  gateway-peer:
+    <<: *gateway
+    environment:
+      <<: *gateway-env
+      ICTP_LAN_CIDR: 172.29.2.0/24
+      ICTP_LAN_NODE: 172.29.2.10
+      ICTP_WAN_IP: 198.18.1.102
+    networks:
+      public: {ipv4_address: 198.18.1.102}
+      peer_lan: {ipv4_address: 172.29.2.1}
+  home:
+    <<: *node
+    depends_on: [control, gateway-home]
+    environment:
+      <<: *node-env
+      ICTP_DEVICE_ID: home
+      ICTP_DEVICE_TOKEN: lab-home-enrollment-001
+      ICTP_GATEWAY: 172.29.1.1
+    networks:
+      home_lan: {ipv4_address: 172.29.1.10}
+    volumes: [home-data:/data]
+  peer-a:
+    <<: *node
+    depends_on: [control, gateway-peer]
+    environment:
+      <<: *node-env
+      ICTP_DEVICE_ID: peer-a
+      ICTP_DEVICE_TOKEN: lab-peer-enrollment-001
+      ICTP_GATEWAY: 172.29.2.1
+    networks:
+      peer_lan: {ipv4_address: 172.29.2.10}
+    volumes: [peer-data:/data]
+
+networks:
+  public:
+    ipam:
+      config: [{subnet: 198.18.1.0/24}]
+  home_lan:
+    ipam:
+      config: [{subnet: 172.29.1.0/24, gateway: 172.29.1.254}]
+  peer_lan:
+    ipam:
+      config: [{subnet: 172.29.2.0/24, gateway: 172.29.2.254}]
+
+volumes:
+  control-data:
+  home-data:
+  peer-data:

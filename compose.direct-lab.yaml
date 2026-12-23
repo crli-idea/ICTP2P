@@ -1,0 +1,37 @@
+name: ictp2p-direct-lab
+
+x-node: &node
+  image: ictp2p-node:mesh
+  command: [node, scripts/mesh-node.js]
+  cap_drop: [ALL]
+  environment: &env
+    ICTP_MODE: direct
+    ICTP_TOKEN: disposable-direct-lab-token
+
+services:
+  home:
+    <<: *node
+    environment:
+      <<: *env
+      ICTP_DEVICE_ID: home
+    networks:
+      lan: {ipv4_address: 172.30.80.10}
+    volumes: [home-data:/data]
+  peer-a:
+    <<: *node
+    environment:
+      <<: *env
+      ICTP_DEVICE_ID: peer-a
+    networks:
+      lan: {ipv4_address: 172.30.80.11}
+    volumes: [peer-data:/data]
+
+networks:
+  lan:
+    internal: true
+    ipam:
+      config: [{subnet: 172.30.80.0/24}]
+
+volumes:
+  home-data:
+  peer-data:

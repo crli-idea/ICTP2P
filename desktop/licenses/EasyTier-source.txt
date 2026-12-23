@@ -1,0 +1,6 @@
+EasyTier v2.7.2 (unmodified easytier-core and easytier-cli)
+https://github.com/EasyTier/EasyTier/releases/tag/v2.7.2
+Corresponding source and build instructions
+https://github.com/EasyTier/EasyTier/tree/v2.7.2
+https://github.com/EasyTier/EasyTier/archive/refs/tags/v2.7.2.tar.gz
+License: GNU LGPL v3. The two executables in bin may be replaced independently.

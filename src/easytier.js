@@ -1,0 +1,192 @@
+import {execFile, spawn} from 'node:child_process';
+import {createServer,connect} from 'node:net';
+import {createHash} from 'node:crypto';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join, resolve} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {promisify} from 'node:util';
+import {isMeshIP} from './tunnel.js';
+import {startRuntime} from './runtime.js';
+
+const execute = promisify(execFile);
+const loopback = '127.0.0.1';
+const validPort = n => Number.isInteger(n) && n >= 1024 && n <= 65535;
+const program = name => process.platform === 'win32' ? `${name}.exe` : name;
+
+async function localPort() {
+  const server = createServer();
+  await new Promise((ok, fail) => server.once('error', fail).listen(0, loopback, ok));
+  const port = server.address().port;
+  await new Promise(ok => server.close(ok));
+  return port;
+}
+
+export function validateMeshTarget(url) {
+  const dst = new URL(url);
+  if (dst.protocol !== 'http:' || !isMeshIP(dst.hostname) || !validPort(+dst.port)
+      || dst.username || dst.password || dst.hash) throw Error('目标必须是组网内的 HTTP 服务。');
+  return dst;
+}
+
+export function meshConfig({ip, seed, udp, secret, port, quic = true, offline = false}) {
+  if (!isMeshIP(ip) || !validPort(udp) || !validPort(port)) throw Error('请检查虚拟 IP、UDP 和业务端口。');
+  if (typeof secret !== 'string' || secret.length < 24 || secret.length > 256 || /[\s\x00-\x1f\x7f]/.test(secret))
+    throw Error('请输入 24 到 256 位组网密钥，不能含空白字符。');
+  if (typeof seed !== 'string' || !/^(udp|tcp):\/\/[a-zA-Z0-9.-]+:\d{1,5}$/.test(seed)
+      || !validPort(+new URL(seed).port)) throw Error('引导地址格式应为 udp://主机:端口 或 tcp://主机:端口。');
+  // A network name is visible to the discovery node. Never send it the shared secret.
+  const network = 'ictp-' + createHash('sha256').update(secret).digest('hex').slice(0,24);
+  return `ipv4 = "${ip}/24"
+listeners = ["udp://0.0.0.0:${udp}"]
+tcp_whitelist = ["${port}"]
+udp_whitelist = ["0"]
+${offline ? 'stun_servers = []\ntcp_stun_servers = []' : ''}
+[[peer]]
+uri = ${JSON.stringify(seed)}
+[network_identity]
+network_name = "${network}"
+network_secret = ${JSON.stringify(secret)}
+[flags]
+bind_device = false
+no_tun = true
+use_smoltcp = true
+disable_upnp = true
+enable_ipv6 = false
+p2p_only = true
+disable_relay_data = true
+relay_network_whitelist = ""
+enable_quic_proxy = ${!!quic}
+disable_quic_input = ${!quic}
+`;
+}
+
+// Optional SSH transport for discovery only. SSH uses the user's existing
+// host alias and known_hosts. Do not start a prompt or accept a new host key.
+async function forwardDiscovery(alias,port) {
+  const child = spawn('ssh',['-N','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes',
+    '-o','ExitOnForwardFailure=yes','-o','ConnectTimeout=7','-o','ServerAliveInterval=15',
+    '-o','ServerAliveCountMax=2','-L',`${loopback}:${port}:${loopback}:11010`,alias],
+    {stdio:'ignore',windowsHide:true});
+  let ended=false;
+  child.once('error',()=>{ended=true});
+  child.once('close',()=>{ended=true});
+  for(let i=0;i<50&&!ended;i++){
+    await delay(180);
+    const open=await new Promise(resolve=>{
+      const socket=connect(port,loopback);
+      socket.once('connect',()=>{socket.destroy();resolve(true)});
+      socket.once('error',()=>resolve(false));
+    });
+    if(open&&!ended)return child;
+  }
+  child.kill();
+  throw Error('无法连接 SSH 引导入口。请确认该别名已配置免交互登录，并核对服务器主机密钥。');
+}
+
+export async function startEasyTier(options, settings) {
+  const {ip,quic = true,binDir = process.env.ICTP_ET_BIN || resolve('bin'),onExit} = settings;
+  const port = options.port ?? (options.role === 'agent' ? 8788 : 8787);
+  const advertise = `http://${ip}:${port}`;
+  if (options.coordinator && validateMeshTarget(options.coordinator).hostname === ip)
+    throw Error('协作节点与汇聚机需要不同的虚拟 IP。');
+  const rpc = `${loopback}:${await localPort()}`;
+  const sshAlias = /^ssh:\/\/([a-zA-Z0-9][a-zA-Z0-9_.-]{0,79})$/.exec(settings.seed)?.[1];
+  const sshPort = sshAlias ? await localPort() : undefined;
+  const config = meshConfig({...settings,port,seed:sshAlias?`tcp://${loopback}:${sshPort}`:settings.seed});
+  // Runtime port-forward changes require a writable, file-only network config.
+  const dir = await mkdtemp(join(tmpdir(),'ictp-mesh-'));
+  const file = join(dir,'network.toml');
+  const clean = () => rm(dir,{recursive:true,force:true,maxRetries:3});
+  let ssh;
+  try {
+    await writeFile(file,config,{mode:0o600,flag:'wx'});
+    if (sshAlias) ssh=await forwardDiscovery(sshAlias,sshPort);
+  }
+  catch(error) { await clean(); throw error; }
+  const args = ['--rpc-portal',rpc,'--disable-env-parsing','--config-file',file];
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(ET_|ICTP_)/i.test(key)));
+  const core = spawn(join(binDir,program('easytier-core')),args,{
+    windowsHide:true,stdio:'ignore',env,
+  });
+  let dead = false, closing = false, runtime;
+  const ended = new Promise(resolve => {
+    core.once('error', () => { dead = true; resolve(); });
+    core.once('close', () => { dead = true; resolve(); });
+  });
+  const terminate = () => { if (!dead) core.kill(); ssh?.kill(); };
+  process.once('exit',terminate);
+  async function stop() {
+    process.off('exit',terminate);
+    terminate();
+    const kill = setTimeout(() => { if (!dead) core.kill('SIGKILL'); },2000);
+    await ended;
+    clearTimeout(kill);
+    await clean();
+  }
+  async function cli(...command) {
+    if (dead || closing) throw Error('EasyTier 已停止。');
+    const {stdout} = await execute(join(binDir,program('easytier-cli')),
+      ['-p',rpc,'-o','json',...command],{env,windowsHide:true,timeout:3500});
+    return stdout;
+  }
+  const peers = async () => JSON.parse(await cli('peer'));
+  // One loopback listener per remote service. Coalesce concurrent first requests.
+  const forwards = new Map();
+  async function bind(dst) {
+    if (forwards.size >= 512) throw Error('本次连接的服务数量已达上限。');
+    const local = `${loopback}:${await localPort()}`;
+    await cli('port-forward','add','tcp',local,dst);
+    return `http://${local}`;
+  }
+  async function peerFetch(url,init) {
+    const dst = validateMeshTarget(url);
+    if (dead || closing) throw Error('EasyTier 已停止。');
+    let origin = `http://${loopback}:${port}`;
+    if (dst.hostname === ip) {
+      if (dst.origin !== advertise) throw Error('不能通过虚拟网络访问本机其他端口。');
+    } else {
+      if (!forwards.has(dst.host)) {
+        forwards.set(dst.host,bind(dst.host).catch(error => { forwards.delete(dst.host); throw error; }));
+      }
+      origin = await forwards.get(dst.host);
+    }
+    if (dead || closing) throw Error('EasyTier 已停止。');
+    return fetch(origin+dst.pathname+dst.search,{...init,redirect:'error'});
+  }
+  try {
+    const until = Date.now()+15000;
+    let ready = false;
+    while (!dead && Date.now() < until) {
+      const rows = await peers().catch(() => []);
+      if (rows.some(row => row.ipv4 === ip && row.cost === 'Local')) { ready = true; break; }
+      await delay(180);
+    }
+    if (!ready) throw Error('EasyTier 启动失败。请检查核心组件、引导地址与 UDP 端口。');
+    runtime = await startRuntime({...options,host:loopback,port,advertise,peerFetch,pullTransfers:true});
+    runtime.localURL = `http://${loopback}:${port}`;
+    runtime.mesh = async () => {
+      const list=await peers();
+      return {
+        ip,quic,seedOnline:list.some(row=>row.cost==='p2p'&&!row.ipv4),
+        peers:list.filter(row => isMeshIP(row.ipv4) && row.ipv4 !== ip)
+          .map(row => ({ip:row.ipv4,direct:row.cost === 'p2p',ms:row.lat_ms,loss:row.loss_rate})),
+      };
+    };
+    const close = runtime.close;
+    runtime.close = async () => {
+      if (closing) return;
+      closing = true;
+      try { await stop(); } finally { await close(); }
+    };
+    ended.then(async () => {
+      if (closing) return;
+      await runtime.close();
+      onExit?.(runtime,'EasyTier 已退出，下载节点已停止。');
+    });
+    return runtime;
+  } catch(error) {
+    await stop();
+    throw error;
+  }
+}

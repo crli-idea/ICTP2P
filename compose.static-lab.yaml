@@ -1,0 +1,9 @@
+# Overlay for compose.direct-lab.yaml. Each node reads its own /data/peers.json.
+x-static: &static
+  cap_add: [NET_ADMIN]
+  environment:
+    ICTP_MODE: static
+
+services:
+  home: *static
+  peer-a: *static

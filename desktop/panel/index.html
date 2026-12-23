@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ICTP2P · 本机控制台</title>
+  <link rel="stylesheet" href="main.css">
+  <script type="module" src="main.js"></script>
+</head>
+<body>
+  <header><div class="wrap top">
+    <strong class="brand"><i></i>ICTP2P</strong><span class="separator"></span>本机控制台
+    <a class="cloud" id="cloud" target="_blank" rel="noopener noreferrer">组网管理 ↗</a>
+    <button id="refresh">刷新</button>
+  </div></header>
+  <main class="wrap">
+    <section class="device">
+      <div><div class="kicker"><i id="light"></i><span id="online">正在检查连接</span></div>
+        <h1 id="device">本机</h1><span id="owner">Windows · x64</span>
+      </div>
+      <div class="address"><span>虚拟 IP</span><button id="ip" disabled title="复制虚拟 IP">—</button></div>
+    </section>
+    <div id="alert" role="status" hidden></div>
+    <div class="title"><h2>本机功能</h2><small id="stamp"></small></div>
+    <div class="grid">
+      <article>
+        <div class="row"><span class="symbol"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="M10 8 6 15M14 8l4 7M8 18h8"/></svg></span>
+          <h3>Tailscale 网络</h3><b id="netBadge">检查中</b></div>
+        <p id="netText"></p>
+        <div class="actions"><button data-view="network">网络设置</button><button id="toggleNet" class="primary" disabled>连接</button></div>
+      </article>
+      <article>
+        <div class="row"><span class="symbol"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/></svg></span>
+          <h3>连接其他电脑</h3><b id="clientBadge">检查中</b></div>
+        <p id="clientText">配置 SSH 公钥和自动取证。</p>
+        <div class="actions"><button data-view="client">SSH 客户端</button><button data-view="targets">查看授权</button></div>
+      </article>
+      <article>
+        <div class="row"><span class="symbol"><svg viewBox="0 0 24 24"><path d="M12 2 3 6v5c0 5 5 9 9 11 4-2 9-6 9-11V6zM8 12l3 3 5-6"/></svg></span>
+          <h3>允许远程登录</h3><b id="serverBadge">检查中</b></div>
+        <p id="serverText">检查本机 OpenSSH 服务。</p>
+        <div class="actions"><button data-view="server">配置 CA 信任</button><a id="webssh" target="_blank" rel="noopener noreferrer">Web SSH ↗</a></div>
+      </article>
+      <article>
+        <div class="row"><span class="symbol"><svg viewBox="0 0 24 24"><path d="M12 2v13m-5-5 5 5 5-5M3 16v3q0 2 2 2h14q2 0 2-2v-3"/></svg></span>
+          <h3>分布式下载</h3><b id="downloadBadge">未启动</b></div>
+        <p id="downloadText">选择汇聚文件，或为其他设备下载分块。</p>
+        <div class="actions"><button data-view="downloads" id="downloadButton">配置并启动</button><button id="folder">下载目录</button></div>
+      </article>
+    </div>
+    <div class="title"><h2>Tailscale 同组设备 <small id="count"></small></h2><small>不含本机</small></div>
+    <section class="peers" id="peers"></section>
+    <footer><span>ICTP2P · Windows x64</span><span>关闭标签页后可从系统托盘重新打开</span><button id="quit">退出控制台</button></footer>
+  </main>
+  <dialog>
+    <div class="row"><h2 id="dialogTitle"></h2><button id="close" aria-label="关闭">×</button></div>
+    <div id="fields"></div><p id="problem" role="alert"></p>
+  </dialog>
+</body>
+</html>

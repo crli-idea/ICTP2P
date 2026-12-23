@@ -9,6 +9,16 @@
     "start": "node src/cli.js coordinator",
     "agent": "node src/cli.js agent",
     "test": "node --test --test-concurrency=1 test/*.test.js",
+    "test:quick": "node scripts/quick-lab.js",
+    "test:matrix": "node scripts/quick-lab.js --all",
+    "test:wan": "node scripts/wan-lab-run.js",
+    "test:mesh": "node scripts/mesh-lab-run.js",
+    "test:easytier": "python scripts/easytier-lab.py",
+    "test:easytier:native": "node scripts/easytier-check.mjs",
+    "test:easytier:speed": "python scripts/easytier-lab.py --speed",
+    "test:easytier:android": "python scripts/android-lab/easytier.py",
+    "test:iroh-ssh": "node scripts/iroh-ssh-lab.js",
+    "test:android": "node scripts/android-lab/check.js",
     "demo": "node scripts/demo.js"
   }
 }

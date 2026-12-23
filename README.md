@@ -2,21 +2,128 @@
 
 多地设备协作下载，按照有向测速结果规划下载节点与中继路径，最终将文件汇聚到指定节点。
 
-当前版本是可运行的第一版，采用 **Node.js 22+ 标准库，无第三方运行时依赖**。支持 Windows、Linux 和 Docker。控制台为中文，Agent 同时可以下载、转发或作为最终聚合节点。
+下载引擎使用 Node.js 22+，支持 EasyTier、已有网络和应用内 WireGuard。Windows 提供本机网页面板，Linux 提供命令行。每台设备都可以下载、转发或汇聚文件。
 
-## 下一阶段：内置 P2P 组网框架
+## EasyTier 直连与 QUIC
 
-计划增加公网协调服务、节点公钥身份、稳定虚拟 IP、自动打洞和加密中继回退，让 Agent 在没有额外 VPN 的情况下加入网络。**以下是待实现的设计，当前运行版本仍使用可达 HTTP 地址，不具备这些组网能力。**
+Windows 解压 ZIP，双击 `ICTP2P.exe`，打开「分布式下载」并选「EasyTier · P2P 直连」。无需开启 Tailscale。汇聚机使用 `10.203.0.1`，点「生成并复制组网密钥」，启动后另行复制下载令牌。协作节点从 `10.203.0.2` 起使用不同地址。每台设备使用相同组网密钥和下载令牌，两种凭据不能混用。
 
-- **[一张完整大图：文件、socket、端口、网卡、Agent、NAT 与对端](docs/p2p-packet-map.html)**：可缩放、拖动、全屏，标明预计语言和框架；也提供 [独立 SVG](docs/p2p-packet-map.svg)。HTML 下载后用浏览器打开，GitHub 文件页显示源码。
-- [WireGuard 技术决策](docs/adr/0001-wireguard-private-network.md)：针对系统级私网，目标采用 Go + wireguard-go + TUN/Wintun；区分已有 Node.js 业务、预计控制框架、打洞和需新增的密文中继。此路线的验证顺序以 ADR 为准。
+选择引导地址时按网络条件填写。
 
-- [总体架构与关键决策](docs/p2p-architecture.md)：控制与数据连接、虚拟 IP 的含义、保活与连接生命周期、测速调度及部署拓扑。
-- [交互式架构讲解 HTML](docs/p2p-explainer.html)：重点解释“怎么创建私有网络与 IP”和“A 按私网 IP 如何发给 B”，逐步对比程序内部寻址、虚拟网卡隧道，以及内层地址与外层实际传输；下载后双击打开，无需联网或安装依赖。GitHub 文件页显示源码，需下载 HTML 才能交互查看。
-- [协议与模块接口](docs/p2p-protocol.md)：注册认证、地址分配、信令、会话、分块传输、故障码与持久化。
-- [实施路线与验收标准](docs/p2p-roadmap.md)：按里程碑迁移现有代码，验证打洞、中继、恢复和流量约束。
+* 同一局域网可以直接填 `udp://汇聚机实际IPv4:11010`，汇聚机和其他节点均可填写此地址。机器之间需要能访问对应 UDP 端口。
+* 独立引导节点可以填 `udp://服务器域名:11010`，云安全组和主机防火墙需要允许客户端访问 UDP 11010。
+* 已有服务器免交互 SSH 登录的设备可填 `ssh://aliyun`，其中 `aliyun` 是本机 OpenSSH 别名。首次使用前核对服务器主机密钥。本地 SSH 仅连接引导服务的回环 TCP 11010。其他设备无需共享个人 SSH 私钥，可使用可达的 UDP 地址。引导断线后已建立的直连可继续，SSH 引导重连需重启下载节点。
 
-早期应用内 Overlay 方案只在程序内部解析虚拟 IP，不能直接供普通 socket 或 `ping` 使用。新的系统私网目标前移了虚拟网卡和路由工作，使用 WireGuard 路线；早期 WebRTC 协议保留为应用级备选，不与 WireGuard 直接混接。两条路线均未实现，现有运行能力仍为 HTTP 版。
+Linux 解压后在 `ICTP2P` 目录设置环境变量 `ICTP_ET_SECRET` 和 `ICTP_TOKEN`。前者为至少 24 位的随机组网密钥，后者为下载令牌。以 Windows 汇聚机实际地址 `192.168.1.10` 为例。
+
+```bash
+node src/cli.js agent --mode easytier --mesh-ip 10.203.0.2 --seed udp://192.168.1.10:11010 --coordinator http://10.203.0.1:8787
+```
+
+Linux 也可作汇聚机。省略 `ICTP_TOKEN` 时首次启动会生成下载令牌。浏览器使用终端输出的 `Open` 地址。
+
+```bash
+node src/cli.js coordinator --mode easytier --mesh-ip 10.203.0.1 --seed ssh://aliyun
+```
+
+EasyTier 默认启用 QUIC Proxy，可在面板取消勾选或传 `--no-quic`。从源站下载使用正常网络。节点间由发送方通知下一跳，下一跳用一次性编号拉取数据，逐块校验后确认。下载调度器仍可选择其他协作设备转发分块。引导节点禁用业务中继，无法建立直连时等待恢复。组网密钥保存在本次进程的受限临时配置中，正常停止时删除。下载令牌和任务状态保存在数据目录。只向可信成员分发这些凭据。
+
+### 构建和验证
+
+从源码运行时，先执行 `python desktop/easytier_dist.py windows-x86_64 artifacts/et-win`，再设置 `$env:ICTP_ET_BIN='artifacts/et-win'`。Linux 和 macOS 可选 `linux-x86_64`、`linux-aarch64`、`macos-x86_64`、`macos-aarch64`。工具核验 EasyTier 2.7.2 官方发布包的 SHA-256，安装独立核心和 CLI。
+
+| 命令 | 验证内容 |
+|---|---|
+| `npm run test:easytier:native` | 本机两个进程，双向测量、32 MiB 分块回传与落盘校验。加 `-- --no-quic` 对照。`ICTP_TEST_SEED` 可指定已部署的引导节点 |
+| `npm run test:easytier` | 隔离容器内验证自动发现、断开引导后的直传、OpenSSH 短期证书、允许和禁止中继 |
+| `npm run test:easytier:speed` | 需要 `ictp2p-node:mesh` 镜像中的 tc。四档网络条件，原始结果写到 `artifacts/easytier-speed.json` |
+| `npm run test:easytier:android` | 启动下文 Android 实验环境后，使用同一镜像和模拟器测试用户态核心、QUIC 和 HTTP Range。未包含独立 APK |
+
+在启用用户级 systemd 和 rootless Podman 的 Linux x64 服务器上，运行 `python deploy/easytier/publish.py aliyun` 通过本机 SSH 别名部署或更新 `ictp-seed`。服务只发布 UDP 11010 和回环 TCP 11010，容器内管理端口不发布。用 `systemctl --user status ictp-seed` 查看服务，`systemctl --user disable --now ictp-seed` 停用。服务器使用独立生成的网络密钥，不保存客户端组网密钥或 SSH CA。
+
+## WireGuard 组网现状
+
+协作下载可以直接使用已有网络。`home` 同时调度和收文件，`peer-a` 下载并回传。普通模式要求双方能互访业务端口。需要固定虚拟 IP 时，可手动交换 WireGuard 公钥和 UDP 地址。两端都在 NAT 后面时，可以用 Go Control 帮助发现地址。
+
+容器实验已实现独立设备凭证认证、固定虚拟 IP、公钥绑定和 Linux 容器内的 WireGuard 接口。双 NAT 实验中，节点先与 control 的 WireGuard 端口握手；control 读取每个节点实际的公网 UDP 端点并交换给其他节点。两端主动发包后建立直连，业务测速和传块不经过 control。已在端口保持型 NAT 仿真中验证无入站端口映射的直连；端点相关映射、对称 NAT、UDP 封锁、Windows 宿主机组网和阿里云部署尚未验证或实现。
+
+Windows x64 客户端解压整个 ZIP 后双击 `ICTP2P.exe`，进入「分布式下载」。新用户默认局域网直连。手动配对和自动发现共用应用内 WireGuard，下载时无需安装系统虚拟网卡。已有 Tailscale 用户可继续使用原有网络，可能通过 DERP 中继传输。SSH CA 仍使用原有组网服务。[使用说明](desktop/使用说明.txt) · [系统拓扑及客户端架构](docs/index.html#program)
+
+## Linux x64 下载节点
+
+解压 `ICTP2P-Linux-x64.tar.gz`，进入 `ICTP2P`，使用 Node.js 22 或更高版本。协作节点把汇聚机提供的下载令牌放入环境变量 `ICTP_TOKEN`。以下命令以 Windows 汇聚机和 Linux 协作节点为例。也可把 Linux 用作汇聚机，将角色改为 `coordinator` 并省略 `--coordinator`，在本机打开输出的 `Open` 地址。
+
+**局域网直连**。替换两台机器的实际地址。两端均需允许对方访问自己的业务端口。明文 HTTP 仅用于可信局域网。
+
+```bash
+node src/cli.js agent --mode direct --data data/direct --host 192.168.1.20 --advertise http://192.168.1.20:8788 --coordinator http://192.168.1.10:8787
+```
+
+**WireGuard 手动配对**。先运行 `node src/cli.js public --data data/static` 生成本机身份，将输出的公钥和本机 UDP 地址交给 Windows 汇聚机。把汇聚机公钥和实际地址写进 Linux 本机的 `peers.json`。只交换公钥，保持 `--data` 目录不变。
+
+```json
+{
+  "id": "worker", "ip": "10.203.0.2",
+  "peers": [
+    {"id": "home", "ip": "10.203.0.1", "publicKey": "替换为汇聚机公钥", "endpoint": "192.168.1.10:51820"}
+  ]
+}
+```
+
+```bash
+node src/cli.js agent --mode static --data data/static --peers peers.json --coordinator http://10.203.0.1:8787
+```
+
+**WireGuard 自动发现**。双方在 Go Control 中预先配置为同组设备。设置 `ICTP_CONTROL_URL`（HTTPS）、`ICTP_DEVICE_ID`、`ICTP_DEVICE_TOKEN`（设备独立凭证）和 `ICTP_TOKEN`（共同下载令牌）。设备凭证与下载令牌用途不同。使用 `--udp-port` 可修改本地 UDP 端口，默认 51820。
+
+```bash
+node src/cli.js agent --mode managed --data data/managed --coordinator http://10.203.0.1:8787
+```
+
+只有自动发现需要 `bin/control`。将它放在拥有独立网络命名空间、内核 WireGuard、`NET_ADMIN`、`ip` 和 `wg` 的 Linux 容器中。`ICTP_CONTROL_MEMBERS` 格式见 `compose.mesh-lab.yaml`，每台设备使用不同的高强度凭证。`ICTP_CONTROL_WG_ENDPOINT` 填双方可达的实际 IPv4 和 UDP 端口。持久化私有目录 `/data`，对外提供 TCP 8791 和 UDP 51820，使用 `bin/control -cert /certs/fullchain.pem -key /certs/privkey.pem` 启动。客户端填写证书对应的 HTTPS 地址及端口。线上 Headscale 地址无法直接替代这个服务。
+
+源码构建使用 Docker 的 Go 镜像。仓库根目录运行 `python desktop/build-linux.py` 或在 Windows 运行 `python desktop/build.py`。Windows 构建还需 `artifacts/desktop-deps` 中现有的固定依赖和许可文件。
+
+## 组网与 SSH CA 测试
+
+准备好下文的 `ictp2p-node:wan-lab` 镜像后，在项目根目录运行。日常检查挂载当前源码，使用本机 Node.js、Linux 容器和 Go 容器并行运行。首次运行 Go 测试需要下载依赖，之后复用 Docker 缓存卷。无需连接线上 Headscale。
+
+| 命令 | 覆盖范围 |
+|---|---|
+| `npm.cmd run test:quick` | 入网、分组、选路、落盘和 SSH CA，结果保存到 `artifacts/quick-lab.json` |
+| `npm.cmd run test:matrix` | 增加真实 HTTP 下载、故障改路和断点恢复，结果保存到 `artifacts/matrix-lab.json` |
+| `npm.cmd run test:wan` | 重建双 NAT 实验容器，验证 WireGuard 直连、传输字节和落盘摘要。修改容器源码后先运行 `docker compose -f compose.wan-lab.yaml build home` |
+| `npm.cmd run test:mesh` | 自动构建 Go 实验镜像，分别验证普通直连、静态 WireGuard 和双 NAT 打洞后关停 Control。每组双向测速并校验 32 MiB 落盘文件 |
+| `npm.cmd run test:iroh-ssh` | 在两个隔离的 Linux 容器间通过 Iroh 直连 OpenSSH，核对无证书、来源不符和有效证书三种登录结果 |
+
+可用 `npm.cmd run test:mesh -- direct`、`-- static`、`-- managed` 或 `-- app` 单独运行。前两组只有两个容器，由 `peer-a` 兼任测试文件源站。后两组另有两个 NAT 网关、一个文件源站和一个 Control。`managed` 使用内核 WireGuard，`app` 使用与 Windows ZIP 相同的应用内隧道。脚本使用独立的临时 Compose 项目，结束后清理本次容器和卷。实验不发布宿主机端口，HTTP 明文及固定测试令牌仅用于隔离测试。
+
+Go 原型使用 [Control](cmd/control/main.go) 和 [Node](cmd/node/main.go)。`-public` 只输出设备公钥，`-peers /data/peers.json` 读取本地对端，不能同时配置 Control。自动模式使用预设的设备 ID、组、虚拟 IP 和独立凭证，首次登记将公钥写入 `/data/pins.json`。默认要求 HTTPS，Compose 在实验网络内显式开启 `-lab-http`。Control 失联时现有进程保留对端，新入网、地址重新发现和撤权同步需要 Control 恢复。SSH CA 尚未接入 Go Control。详见[同一张图切换连接方式](docs/index.html#program)。
+
+报告中的 `SKIP` 表示该次运行没有执行对应场景。Windows 服务和驱动安装要在干净的 Windows 系统验证。安卓系统测试独立运行，详见[平台验收范围](docs/index.html#testing)。
+
+Iroh SSH 实验可单独运行，需要 Docker Linux x64、Node.js 和 curl。首次运行下载并校验 dumbpipe 0.40.4、构建 Go 测试签发工具并准备 OpenSSH 镜像。两个端点只加入 Docker 内部网络，无宿主机端口映射。B 的 sshd 只监听 `127.0.0.1:2222`，A 通过 `127.0.0.1:2200` 进入 Iroh 通道。测试用项目的 `sshca` 模块在临时目录签发 5 分钟证书，并检查撤权后拒绝再次签发。目标看到的 TCP 来源是 B 本机的回环地址。实验中的回环限制无法识别远端设备，正式接入时还需验证 Iroh 端点身份并绑定 SSH 授权。此实验不会更改已有 SSH 服务或证书。
+
+## Android 测试机
+
+在项目根目录运行。首次准备使用 Python 3.11+ 和 curl 下载 Google 的 Linux 模拟器、平台工具及 Android 11 x86_64 系统镜像，校验后保存在 `artifacts/vm/android`。Docker Desktop 使用 Linux 容器。
+
+```powershell
+python scripts/android-lab/prepare.py
+docker compose -f compose.android-lab.yaml up -d --build
+docker compose -f compose.android-lab.yaml ps
+```
+
+浏览器打开 <http://127.0.0.1:18007/>。容器状态为 `healthy` 且安卓网络就绪后运行 `npm.cmd run test:android`。测试会让安卓向所在 Linux 容器发起 HTTP 请求，并保存 `artifacts/vm/android-screen.png`。ICTP2P 的 APK、VPN 入网和分布式下载仍需单独验证。
+
+```powershell
+adb connect 127.0.0.1:15555
+adb -s 127.0.0.1:15555 shell getprop sys.boot_completed
+docker compose -f compose.android-lab.yaml stop
+docker compose -f compose.android-lab.yaml start
+```
+
+安装数据保存在独立 Docker 卷中。网页和 ADB 只发布到本机。无 KVM 时，固定版本的模拟器使用实验性 TCG 模式，按执行指令推进虚拟时钟以减少系统超时。首次开机较慢，界面操作可能延迟。虚拟时钟会与现实时间偏离，不能据此评估吞吐、时延或证书过期行为。
 
 ## 本机体验
 
@@ -30,7 +137,7 @@ node scripts/demo.js
 
 ## 真实多地部署
 
-第一版使用**节点之间直接建立的 HTTP 数据连接**；协调器只负责注册、测速编排和任务调度，中继也由 Agent 执行。没有内置 libp2p、QUIC、自动 NAT 打洞或公网中继服务。请先用 Tailscale / WireGuard 等 VPN 让各设备互相可达，或配置有 TLS 的反向代理。
+业务使用**节点之间直接建立的 HTTP 数据连接**。协调器负责注册、测速和任务调度，中继可由 Agent 执行。普通直连使用现有网络，`static` 和 `managed` 通过 `bin/ictp-tunnel` 传输节点请求，源站下载仍走普通网络。直接从源码运行时可用 `ICTP_TUNNEL_BIN` 指定隧道程序路径。
 
 ### 1. 最终电脑启动协调节点
 
@@ -71,7 +178,7 @@ Agent 每 5 秒注册/心跳一次，20 秒没有心跳会被视为离线。也�
 - **分块派发**：按规划速率分配块，默认 4 MiB，可选 1–16 MiB；每个下载节点最多并行处理 2 个调度任务，全网最多 8 个。当前逐个处理文件，避免多个任务分别占用完整节点预算。
 - **中继传输**：每跳先接收一个完整块、校验 SHA-256，再转发下一跳。文件级别边下载边汇聚，不需要等待所有节点完成。第一版采用块级存储转发，不是字节级流水线。
 - **完整性**：源站请求验证精确 Content-Range、文件大小和可用的 ETag/Last-Modified；块传输逐跳校验 SHA-256。聚合节点偏移写入 `.part`，fsync 后记录块完成；最后计算整文件 SHA-256，成功后重命名为最终文件。已知文件摘要时应填写“预期 SHA-256”；只有自计算摘要不能证明源站内容真实性。
-- **恢复与重试**：调度失败或传输租约超时会重派，单块最多尝试 5 次。传输错误会沿中继链返回具体失败方向，调度器临时避让该方向 30 秒；源站失败时暂避对应下载节点 10 秒，优先利用其他可用路径。重启聚合 Agent 时复核未完成文件中已记录块的摘要；协调器重启后与聚合节点对账，只重新下载未完成或校验失败的块。
+- **恢复与重试**。首节点暂时无法接单时优先用其他首节点，汇聚节点暂时无法授权时等待原节点恢复。两种派单故障都单独处理，默认冷却 5 秒，保留源站测速结果和分块重试次数。传输失败时避开已识别的失败方向，默认 30 秒后用 HTTP 复测。业务节点重启或注册心跳恢复时，重新验证相关方向。单块实际下载和传输失败最多尝试 5 次。汇聚节点重启时复核已落盘块的摘要，协调器与汇聚节点对账，只重新下载未完成或校验失败的块。
 - **更新规划**：调度器持续根据节点在线状态、用户预算、方向限制与最近测量重新规划，并显示实际传输吞吐。空闲时自动刷新超过 3 分钟的链路样本；活跃任务期间不做全量饱和测速，可手动测速。当前没有对变化中的公网可用带宽作连续最优估计。
 
 限制：最多 64 个节点、单条传输路径最多 16 个节点、单文件最多 512 GiB / 65,536 块；需要为数据目录准备足够的磁盘空间。节点上行/下行预算是配置值，应设为实际愿意提供的可用带宽。模型尚未表达“多个节点共享同一条宽带”的分组容量约束，不能以为同一个路由器下的多个容器增加了公网带宽。最终有效速度也不会超过聚合节点的实际接入能力。
@@ -91,6 +198,35 @@ docker compose up --build
 
 多地设备可分别运行单个容器，将端口映射到宿主机的 VPN 地址，`--advertise` 填宿主机其他节点可达的地址，并为 `/data` 提供持久卷。镜像以非 root 用户运行；绑定宿主目录时需确保该用户有写入权限。
 
+### 四节点限速测试
+
+`compose.lab.yaml` 使用一份测试镜像启动 `home`、四个下载节点和临时 HTTP Range 源站。测试脚本用容器内的 `tc` 限制指定方向的出站速率，执行两轮测速与下载，并检查实际路径和最终 SHA-256。Docker Desktop 需要 Linux 容器和可用的 Ubuntu 软件仓库。先准备 Node.js 24.11.1 的 Linux 可执行文件，PowerShell 示例：
+
+```powershell
+New-Item -ItemType Directory -Force artifacts/node-dist | Out-Null
+curl.exe -L --fail https://mirrors.huaweicloud.com/nodejs/v24.11.1/node-v24.11.1-linux-x64.tar.xz -o artifacts/node-v24.11.1-linux-x64.tar.xz
+if ((Get-FileHash artifacts/node-v24.11.1-linux-x64.tar.xz -Algorithm SHA256).Hash -ne '60E3B0A8500819514ACA603487C254298CD776DE0698D3CD08F11DBA5B8289A8') { throw 'Node.js archive checksum mismatch' }
+docker run --rm -v "${PWD}/artifacts:/lab" ubuntu:24.04 sh -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xz-utils >/dev/null && mkdir -p /lab/node-dist && tar -xf /lab/node-v24.11.1-linux-x64.tar.xz -C /lab/node-dist --strip-components=2 node-v24.11.1-linux-x64/bin/node'
+docker compose -f compose.lab.yaml build home
+docker compose -f compose.lab.yaml up -d --no-build
+node scripts/container-lab-run.js
+```
+
+测试页面在 <http://127.0.0.1:18787>，本地业务令牌为 `ictp2p-local-lab-token`。`control` 位于 <http://127.0.0.1:18791>；每个节点另有独立入网凭证，见 `compose.lab.yaml`。测试校验错误凭证被拒绝、公钥替换被拒绝、真实 `wg0` 握手与双向字节计数，并验证两轮下载的路径和 SHA-256。结束后运行 `docker compose -f compose.lab.yaml down`。测试有 `control`、五个同类 `node` 实例和临时源站 `origin`；正式部署只需 `control` 和 `node` 两类程序，每台参与设备各运行一个 `node`。
+
+`control` 使用 `ICTP_CONTROL_MEMBERS` JSON 配置设备 ID、独立令牌和固定 `10.203.0.x` 地址，并将首次注册的 WireGuard 公钥持久化到 `/data/registry.json`。节点的私钥持久化在各自 `/data/wg-private.key`。静态模式可用 `ICTP_WG_ENDPOINT` 指定对端可达的 UDP 地址。自动直连模式给 control 设置 `ICTP_CONTROL_WG_ENDPOINT`，给节点设置 `ICTP_AUTO_PUNCH=1`；control 的 UDP 51820 必须可达，节点向它握手后才会交换外侧端点。公网部署还需为 `ICTP_CONTROL_URL` 配置 HTTPS。测试中的固定令牌仅供本机实验，不能用于公网；此模式没有中继回退，NAT 不兼容时会保持断连。
+
+### 双 NAT 公网仿真
+
+`compose.wan-lab.yaml` 使用两个独立私网、两个端口保持型 Linux NAT 网关以及公共网段中的 control 和源站。网关使用通用的 `nftables` 做 SNAT 和入站过滤，`tc netem` 模拟延迟和丢包；`198.18.0.0/24` 只是 Docker 内的仿真公网。自动脚本不开放节点入站端口：先验证两端与 control 握手，再等待两端互相握手，检查网关没有 DNAT 映射，最后验证业务 HTTP、双向测速、32 MiB 下载和落盘 SHA-256。
+
+```powershell
+docker compose -f compose.wan-lab.yaml build home
+node scripts/wan-lab-run.js
+```
+
+默认每个网关出站增加 25 ms 延迟。运行前可设置 `$env:ICTP_WAN_LATENCY_MS='80'` 或 `$env:ICTP_WAN_LOSS_PCT='1'` 调整仿真条件。脚本结束后保留无入站端口映射的实验环境，可用 `docker compose -f compose.wan-lab.yaml exec peer-a wg show wg0` 检查握手；网页在 <http://127.0.0.1:18887>，令牌为 `ictp2p-wan-lab-token`。停止实验运行 `docker compose -f compose.wan-lab.yaml down`，不会删除持久化卷。仿真成功只证明端口保持型 NAT 条件下能直连，不代表所有公网 NAT 都可打通。
+
 ## 验证
 
 ```powershell
@@ -108,6 +244,8 @@ src/peer.js          Agent、源站下载、限速与逐跳传输
 src/sink.js          聚合、校验、文件落盘和恢复
 src/origin.js        HTTP Range 及源站版本验证
 src/runtime.js      HTTP 服务、访问令牌和持久身份
+src/control.js      独立设备认证、固定虚拟 IP 和公钥绑定
+scripts/container-lab-node.js  配置 Linux wg0 并同步对端
 web/                中文控制台、有向拓扑图与测速矩阵
 scripts/demo.js      本地真实网络演示
 ```

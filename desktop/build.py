@@ -1,0 +1,78 @@
+"""Build the Windows x64 portable archive using a verified local dependency directory."""
+from pathlib import Path
+from easytier_dist import bundle
+import argparse, hashlib, os, shutil, struct, subprocess, tempfile, zipfile, zlib
+
+root = Path(__file__).resolve().parent.parent
+parser = argparse.ArgumentParser()
+parser.add_argument('--deps',type=Path,default=root/'artifacts/desktop-deps')
+parser.add_argument('--out',type=Path,default=root/'artifacts/ICTP2P-Windows-x64.zip')
+args = parser.parse_args()
+deps, output = args.deps.resolve(), args.out.resolve()
+output.parent.mkdir(exist_ok=True,parents=True)
+def digest(p):
+    return hashlib.sha256(p.read_bytes()).hexdigest().upper()
+
+def logo():
+    def section(code,data):
+        return struct.pack('>I',len(data))+code+data+struct.pack('>I',zlib.crc32(code+data))
+    icons=[]
+    for size in (16,32,48,64,128,256):
+        rows=bytearray()
+        for y in range(size):
+            rows.append(0)
+            for x in range(size):
+                u,v=(x+.5)/size,(y+.5)/size
+                inside=max(abs(u-.5)-.24,0)**2+max(abs(v-.5)-.24,0)**2<.22**2
+                color=['79dfcb','08776a','08776a','40baa4'][int(u>=.5)+2*int(v>=.5)]
+                rows.extend(bytes.fromhex(color+('ff' if inside else '00')))
+        png=b'\x89PNG\r\n\x1a\n'+section(b'IHDR',struct.pack('>2I5B',size,size,8,6,0,0,0))+section(b'IDAT',zlib.compress(rows,9))+section(b'IEND',b'')
+        icons.append((size,png))
+    index=struct.pack('<3H',0,1,len(icons))
+    data=b''
+    for dim,blob in icons:
+        index+=struct.pack('<4B2H2I',dim%256,dim%256,0,0,1,32,len(blob),6+16*len(icons)+len(data))
+        data+=blob
+    return index+data
+
+hashes={
+    'node.exe':'BA4E6D110E8C1592A1ECD390F6B05F3DA124B13871A5BE62B341A07A853C6C32',
+    'tailscale.exe':'FC78417D49BD955197727E1FC9C39EC314982F6320849511D377E3FE8F3CC6CE',
+    'tailscaled.exe':'F3FD064EA705F36B073A54DEE231F1AC16F265E3B01BAAA9552BC17DC75F1BC5',
+    'wintun.dll':'E5DA8447DC2C320EDC0FC52FA01885C103DE8C118481F683643CACC3220DAFCE',
+    'ictp-ssh.exe':'66CB3879524B71D1AC18F8B59B8F5725621C2C09875778B530BED149DD0B0244'
+}
+with tempfile.TemporaryDirectory(prefix='ictp-win-') as tmp:
+    stage=Path(tmp)/'ICTP2P'
+    app=stage/'app'
+    for folder in ['bin','licenses','src','web','panel']:
+        (app/folder).mkdir(parents=True)
+    subprocess.run(['docker','run','--rm','-v',f'{root}:/app:ro','-v',f'{app}:/dist',
+                    '-v','ictp-go-build:/root/.cache/go-build','-v','ictp-go-mod:/go/pkg/mod',
+                    '-e','GOOS=windows','-e','GOARCH=amd64','golang:1.27.3-alpine',
+                    'sh','/app/desktop/tunnel/build.sh'],check=True)
+    for name,h in hashes.items():
+        if digest(deps/name)!=h:
+            raise ValueError('Unexpected binary: '+name)
+        shutil.copy2(deps/name,app/'bin'/name)
+    for name in ['Go','x-crypto','x-sys','Node','Tailscale','Wintun']:
+        shutil.copy2(deps/f'LICENSE-{name}.txt',app/'licenses')
+    bundle('windows-x86_64',app)
+    for name in ['runtime','common','coordinator','peer','origin','sink','planner','tunnel','easytier']:
+        shutil.copy2(root/'src'/(name+'.js'),app/'src')
+    for item in ['index.html','app.js','style.css']:
+        shutil.copy2(root/'web'/item,app/'web')
+    for item in ['index.html','main.js','main.css']:
+        shutil.copy2(root/'desktop/panel'/item,app/'panel')
+    shutil.copy2(root/'desktop/server.mjs',app)
+    (app/'package.json').write_text('{"type":"module","private":true}\n',encoding='utf8')
+    (stage/'使用说明.txt').write_text((root/'desktop/使用说明.txt').read_text(encoding='utf8'),encoding='utf-8-sig')
+    ico=Path(tmp)/'app.ico'
+    ico.write_bytes(logo())
+    csc=Path(os.environ['SystemRoot'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+    subprocess.run([csc,'/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001',
+                    '/reference:System.ServiceProcess.dll','/win32icon:'+str(ico),'/out:'+str(stage/'ICTP2P.exe'),root/'desktop/Launcher.cs'],check=True)
+    with zipfile.ZipFile(output,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=5) as z:
+        for p in sorted(stage.rglob('*')):
+            if p.is_file():z.write(p,p.relative_to(stage.parent))
+print(output,output.stat().st_size,digest(output))

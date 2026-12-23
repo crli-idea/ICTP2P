@@ -1,4 +1,5 @@
 .git
+artifacts/vm
 data
 demo-data
 node_modules

@@ -49,6 +49,28 @@ test('real all-pairs measurement, forced relay and byte-perfect aggregation',asy
   assert.equal(job.sha256,f.sha256);assert.deepEqual(await readFile(job.outputPath),f.data);assert.ok(job.chunks.every(ch => ch.route.join('>') === 'a>relay>home'));
   const html=await fetch(f.home.url);assert.equal(html.status,200);assert.ok((await html.text()).includes('有向测速矩阵'));
 });
+test('receiver pulls each measured direction and relayed chunk, consuming each offer once',async t=>{
+  const f=await fixture(t),c=f.home.coordinator;
+  const consumed=[];
+  for(const node of f.apps) {
+    node.config.pullTransfers=true;
+    const send=node.config.peerFetch;
+    node.config.peerFetch=async(url,init)=>{
+      if(url.includes('/peer/offers/'))consumed.push(url);
+      return send(url,init);
+    };
+  }
+  await c.measure({sourceUrl:f.source,bytes:65536});
+  assert.equal(c.measurement.errors.length,0);
+  assert.equal(consumed.length,6);
+  await request(f.home.url+'/api/links',token,{method:'PATCH',body:{from:'a',to:'home',enabled:false}});
+  const {id}=await c.createJob({url:f.source,sinkId:'home',chunkSize:65536,expectedSha256:f.sha256});
+  const job=await until(()=>c.jobs.find(j=>j.id===id&&j.status==='complete'));
+  assert.deepEqual(await readFile(job.outputPath),f.data);
+  assert.equal(consumed.length,6+2*job.chunks.length);
+  assert.equal(new Set(consumed).size,consumed.length);
+  await assert.rejects(request(consumed.at(-1),token),{httpStatus:404});
+});
 test('a remote agent can be selected as the final aggregation node',async t => {
   const f=await fixture(t),c=f.home.coordinator;await c.measure({sourceUrl:f.source,bytes:65536});
   const {id}=await c.createJob({url:f.source,sinkId:'relay',chunkSize:65536,expectedSha256:f.sha256});
@@ -66,6 +88,107 @@ test('a failed direct direction is bypassed through a working relay',async t => 
   const {id}=await c.createJob({url:f.source,sinkId:'home',chunkSize:65536,expectedSha256:f.sha256});
   const job=await until(() => {const j=c.jobs.find(j => j.id===id);if (j.status==='failed') throw new Error(j.error);return j.status==='complete' && j;});
   assert.ok(c.links['a>home'].retryAt>Date.now());assert.ok(job.chunks.some(ch => ch.route.join('>')==='a>relay>home'));assert.deepEqual(await readFile(job.outputPath),f.data);
+});
+test('reconnecting at the same address revalidates each affected direction',async t => {
+  const f=await fixture(t), c=f.home.coordinator;
+  await c.measure({sourceUrl:f.source,bytes:65536});
+  const previous = f.a.peer.info();
+  const measure = f.a.peer.measurePeer.bind(f.a.peer);
+  let canReachHome = false;
+  f.a.peer.measurePeer = async (target, bytes) => {
+    if (target === f.home.url && !canReachHome) throw new Error('Home is temporarily unreachable');
+    return measure(target,bytes);
+  };
+  f.a.config.connectionId = 'reconnected';
+  await request(f.home.url+'/api/register',token,{body:{...previous,connectionId:f.a.config.connectionId}});
+  assert.equal(c.links['a>home'].needsProbe,true);
+  assert.equal(c.links['home>a'].needsProbe,true);
+  assert.equal(c.links['relay>home'].needsProbe,false);
+
+  await until(() => !c.links['home>a'].needsProbe && c.links['a>home'].mbps === 0);
+  assert.equal(c.links['a>home'].needsProbe,true);
+  canReachHome = true;
+  c.links['a>home'].retryAt = 0;
+  await until(() => !c.links['a>home'].needsProbe);
+  assert.ok(c.links['a>home'].mbps > 0);
+});
+test('a temporary sink authorization failure preserves completed blocks and the source measurement',async t => {
+  const f=await fixture(t,{size:2*1024**2,slow:true}), c=f.home.coordinator;
+  await c.measure({sourceUrl:f.source,bytes:65536});
+  const handle = f.relay.peer.handle.bind(f.relay.peer);
+  let sinkAvailable = true;
+  let refusals = 0;
+  f.relay.peer.handle = async (req,res,path) => {
+    if (!sinkAvailable && path.endsWith('/authorize')) {
+      refusals++;
+      res.writeHead(503);
+      res.end();
+      return true;
+    }
+    return handle(req,res,path);
+  };
+  const {id}=await c.createJob({url:f.source,sinkId:'relay',chunkSize:65536,expectedSha256:f.sha256});
+  const job=c.jobs.find(job => job.id === id);
+  const completed=await until(() => job.chunks.find(chunk => chunk.status === 'done'));
+  const completedAttempt = completed.attempt;
+  sinkAvailable = false;
+  await until(() => refusals > 0 && job.status === 'waiting');
+  assert.equal(c.sources[f.source].a.retryAt,undefined);
+  assert.ok(job.chunks.filter(chunk => chunk.status === 'pending').every(chunk => chunk.tries === 0));
+  sinkAvailable = true;
+  await until(() => {
+    if (job.status === 'failed') throw new Error(job.error);
+    return job.status === 'complete';
+  });
+  assert.equal(completed.attempt,completedAttempt);
+  assert.deepEqual(await readFile(job.outputPath),f.data);
+});
+test('a sink that disconnects and rejoins on the same port resumes its partial file',async t => {
+  const f=await fixture(t,{size:2*1024**2,slow:true}), c=f.home.coordinator;
+  await c.measure({sourceUrl:f.source,bytes:65536});
+  const {id}=await c.createJob({url:f.source,sinkId:'relay',chunkSize:65536,expectedSha256:f.sha256});
+  const job=c.jobs.find(job => job.id === id);
+  const completed=await until(() => job.chunks.find(chunk => chunk.status === 'done'));
+  const completedAttempt = completed.attempt;
+  await f.relay.close();
+  await until(() => job.status === 'waiting');
+  const rejoined=await startRuntime({
+    id:'relay', role:'agent', port:f.relay.port, dataDir:join(f.dir,'relay'),
+    token, coordinator:f.home.url, allowDownload:false, upMbps:500, downMbps:500,
+  });
+  f.apps.push(rejoined);
+  assert.equal(rejoined.peer.sink.jobs[id].done[completed.index].sha256,completed.sha256);
+  await until(() => {
+    if (job.status === 'failed') throw new Error(job.error);
+    return job.status === 'complete';
+  });
+  assert.equal(completed.attempt,completedAttempt);
+  assert.deepEqual(await readFile(job.outputPath),f.data);
+});
+test('a first node refusing dispatch does not lower its source rate',async t => {
+  const f=await fixture(t), c=f.home.coordinator;
+  await c.measure({sourceUrl:f.source,bytes:65536});
+  const handle = f.a.peer.handle.bind(f.a.peer);
+  let refused = false;
+  f.a.peer.handle = async (req,res,path) => {
+    if (path === '/peer/tasks' && !refused) {
+      refused = true;
+      res.writeHead(429);
+      res.end();
+      return true;
+    }
+    return handle(req,res,path);
+  };
+  const {id}=await c.createJob({url:f.source,sinkId:'home',chunkSize:65536});
+  const job=c.jobs.find(job => job.id === id);
+  await until(() => refused && job.status === 'waiting');
+  assert.equal(c.sources[f.source].a.retryAt,undefined);
+  assert.ok(job.chunks.every(chunk => chunk.tries === 0));
+  await until(() => {
+    if (job.status === 'failed') throw new Error(job.error);
+    return job.status === 'complete';
+  });
+  assert.deepEqual(await readFile(job.outputPath),f.data);
 });
 test('an incorrect expected hash fails the job without publishing a final file',async t => {
   const f=await fixture(t),c=f.home.coordinator;await c.measure({sourceUrl:f.source,bytes:65536});

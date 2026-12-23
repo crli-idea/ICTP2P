@@ -13,3 +13,24 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: node --test --test-concurrency=1 test/*.test.js
+  easytier:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env:
+      ICTP_ET_BIN: bin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify and extract EasyTier for this runner
+        run: python desktop/easytier_dist.py ${{ runner.os == 'macOS' && 'macos' || runner.os == 'Windows' && 'windows' || 'linux' }}-${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }} bin
+      - run: node scripts/easytier-check.mjs
+      - run: node scripts/easytier-check.mjs --no-quic
