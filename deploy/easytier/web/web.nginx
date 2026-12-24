@@ -1,0 +1,40 @@
+map $http_origin $ictp_web_origin_ok {
+    default 0;
+    "" 1;
+    "https://et.1663543.xyz" 1;
+}
+map $uri $ictp_login_address {
+    default "";
+    /api/v1/auth/login $binary_remote_addr;
+}
+limit_req_zone $ictp_login_address zone=ictp_login:1m rate=10r/m;
+server {
+    listen 80;
+    server_name et.1663543.xyz;
+    return 301 https://et.1663543.xyz$request_uri;
+}
+server {
+    listen 443 ssl;
+    server_name et.1663543.xyz;
+    ssl_certificate /etc/letsencrypt/live/et.1663543.xyz/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/et.1663543.xyz/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy no-referrer always;
+    add_header X-Content-Type-Options nosniff always;
+    location = /api/v1/auth/register { return 403; }
+    location / {
+        if ($ictp_web_origin_ok = 0) { return 403; }
+        limit_req zone=ictp_login burst=6 nodelay;
+        limit_req_status 429;
+        proxy_pass http://127.0.0.1:11211;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_hide_header Access-Control-Allow-Origin;
+        proxy_hide_header Access-Control-Allow-Credentials;
+        proxy_cookie_flags ~ secure httponly samesite=lax;
+        proxy_buffering off;
+    }
+}

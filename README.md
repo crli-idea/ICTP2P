@@ -43,6 +43,22 @@ EasyTier 默认启用 QUIC Proxy，可在面板取消勾选或传 `--no-quic`。
 
 首次接入当前站点，执行 `ssh -t aliyun "bash ~/.local/share/ictp-seed/enable-https.sh"`。脚本向 `all.1663543.xyz` 的 TLS 配置增加精确路径 `/ictp/seed`，备份并检查配置，重载后验证证书、首页和 WebSocket 升级，失败时恢复。其他站点将 [seed.nginx](deploy/easytier/seed.nginx) 放在已有 HTTPS `server` 中，按域名修改客户端地址。普通浏览器直接访问此路径返回 426。用 `systemctl --user status ictp-seed` 查看服务，`systemctl --user disable --now ictp-seed` 停用。
 
+### EasyTier 官方管理后台
+
+访问 [EasyTier Web](https://et.1663543.xyz/)，使用 `admin` 登录。首次部署后，在有服务器 SSH 权限的终端运行 `ssh aliyun "cat ~/.local/share/ictp-web/admin-password"` 查看初始密码。网页改密后，以新密码为准。公开注册已禁用。
+
+在上述引导服务已运行、域名已解析到该服务器的情况下，按顺序执行以下命令。脚本针对本项目的 Debian、Nginx 和服务导航配置，使用引导服务安装时已校验的 Linux x64 发布包。
+
+```powershell
+python deploy/easytier/web/publish.py aliyun
+ssh aliyun "bash ~/.local/share/ictp-web/connect-seed.sh"
+ssh -t aliyun "bash ~/.local/share/ictp-web/enable-https.sh"
+```
+
+Nginx 通过 HTTPS 443 提供页面。后台和配置服务仅在主机回环地址分别映射 TCP 11211、22020。`ictp-seed` 通过独立的 Podman 网络上报状态，启动参数控制它的引导网络。仅使用 WSS 引导的下载客户端不会自动接受后台管理。
+
+如需手动接入另一台已获授权的机器，在该机器上保持 `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:22020:127.0.0.1:22020 aliyun` 运行，再为需要接受配置下发的 EasyTier 核心添加 `--config-server tcp://127.0.0.1:22020/admin` 和唯一、固定的 `--machine-id <UUID>`。只在信任该控制台时启用。已存在的本地网络继续由原配置管理。
+
 ## WireGuard 组网现状
 
 协作下载可以直接使用已有网络。`home` 同时调度和收文件，`peer-a` 下载并回传。普通模式要求双方能互访业务端口。需要固定虚拟 IP 时，可手动交换 WireGuard 公钥和 UDP 地址。两端都在 NAT 后面时，可以用 Go Control 帮助发现地址。

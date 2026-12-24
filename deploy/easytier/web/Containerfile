@@ -1,0 +1,4 @@
+FROM scratch
+COPY easytier-web-embed /easytier-web-embed
+ENTRYPOINT ["/easytier-web-embed"]
+CMD ["--db","/data/et.db","--api-server-addr","0.0.0.0","--api-server-port","11211","--config-server-protocol","tcp","--config-server-host","127.0.0.1","--config-server-port","22020","--disable-registration","--console-log-level","warn"]

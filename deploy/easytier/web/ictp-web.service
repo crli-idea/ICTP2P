@@ -1,0 +1,16 @@
+[Unit]
+Description=EasyTier Web console
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/podman run --rm --pull=never --name ictp-web --network ictp-management --ip 10.89.73.2 \
+    --read-only --cap-drop=all --security-opt=no-new-privileges --pids-limit=96 --memory=160m --cpus=0.75 \
+    -v /etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro \
+    -v %h/.local/share/ictp-web/data:/data:rw -p 127.0.0.1:11211:11211/tcp \
+    -p 127.0.0.1:22020:22020/tcp localhost/ictp-web:2.7.2
+ExecStop=/usr/bin/podman stop --ignore -t 5 ictp-web
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target
