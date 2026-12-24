@@ -290,7 +290,7 @@
       </div>
       <div id="variants" aria-live="polite">
         <div id="easytier">
-          <p>两端运行同一客户端。先连接网络，再交换设备名片，按需开放服务。下载使用独立令牌，停止下载后网络继续运行。<a href="../README.md#easytier-直连与-quic">启动与部署</a></p>
+          <p>一端创建网络并邀请，另一端扫码或粘贴链接，邀请方核对设备指纹后确认。每个网络独立恢复插件与授权。下载使用独立令牌，停止下载后网络继续运行。<a href="../README.md#easytier-直连与-quic">启动与部署</a></p>
         </div>
         <div id="desktop" hidden>
           <p>解压后双击 <code>ICTP2P.exe</code>。现有电脑复用 Tailscale 服务。安装包也附带同一引擎，干净系统上的服务和驱动安装尚待实测。<a href="../desktop/使用说明.txt">使用说明</a></p>
@@ -347,27 +347,27 @@
             <g id="mesh-view" style="display:none">
               <rect class="network-area" x="348" y="14" width="344" height="100" rx="12"/>
               <g text-anchor="middle">
-                <text class="mesh-title network-label" x="520" y="46">阿里云 · EasyTier 引导节点</text>
-                <text class="mesh-copy" x="520" y="74">协助发现对端、交换连接信息</text>
-                <text class="wire-label network-label" x="520" y="97">独立网络凭据 · 关闭业务中继</text>
+                <text class="mesh-title network-label" x="520" y="46">阿里云 · Registry 与 EasyTier</text>
+                <text class="mesh-copy" x="520" y="74">邀请审批、分配地址、发现对端</text>
+                <text class="wire-label network-label" x="520" y="97">逐设备加密密钥 · 关闭业务中继</text>
               </g>
               <path class="connector network-line ack" d="M212 162V65H348" marker-end="url(#class-network-call)"/>
               <path class="connector network-line ack" d="M828 162V65H692" marker-end="url(#class-network-call)"/>
-              <text class="wire-label network-label" x="225" y="106">组网 RPC</text>
-              <text class="wire-label network-label" x="815" y="106" text-anchor="end">组网 RPC</text>
+              <text class="wire-label network-label" x="225" y="106">创建 · 审批</text>
+              <text class="wire-label network-label" x="815" y="106" text-anchor="end">扫码 · 入网</text>
               <rect class="download-area" x="16" y="162" width="392" height="536" rx="14"/>
               <rect class="download-area" x="632" y="162" width="392" height="536" rx="14"/>
               <text class="mesh-title" x="38" y="201">客户端 A · 发起连接</text>
               <text class="mesh-title" x="654" y="201">客户端 B · 提供服务</text>
               <g transform="translate(38 224)">
                 <rect class="network-area" width="348" height="104" rx="8"/>
-                <text class="class-name network-label" x="18" y="29">EasyTier · 10.203.0.1</text>
+                <text class="class-name network-label" x="18" y="29">EasyTier · 10.203.1.1</text>
                 <text class="mesh-copy" x="18" y="56">查询链路状态，连接目标虚拟端口</text>
-                <text class="mesh-code" x="18" y="84">gateway::open(device, plugin)</text>
+                <text class="mesh-code" x="18" y="84">Groups → gateway::open()</text>
               </g>
               <g transform="translate(654 224)">
                 <rect class="network-area" width="348" height="104" rx="8"/>
-                <text class="class-name network-label" x="18" y="29">EasyTier · 10.203.0.2</text>
+                <text class="class-name network-label" x="18" y="29">EasyTier · 10.203.1.2</text>
                 <text class="mesh-copy" x="18" y="56">仅接收指定服务，隔离本机管理接口</text>
                 <text class="mesh-code" x="18" y="84">gateway::listen()</text>
               </g>

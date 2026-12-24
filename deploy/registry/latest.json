@@ -1,0 +1,4 @@
+{
+  "manifest": "{\"version\":\"0.3.0\",\"sha256\":\"61c08b5bf79ff07fa8c768bf9457fd6c294ef1e46ce80741f75dce2374b8db9e\",\"size\":52164626,\"notes\":\"新增扫码邀请、入网审批、多网络并行、按网络恢复插件和权限、移除设备后轮换组网密钥，以及检查更新和下载校验。\"}",
+  "signature": "IqCCuPE1Dhh4j35ubVv70KIUbEa_WSIM5lv3Oy4jfRqMiBV6teJkT11Iy7_O8ihJY31LbiSet0m5YZvVsEMbAA"
+}

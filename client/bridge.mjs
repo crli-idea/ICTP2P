@@ -4,6 +4,8 @@ import { createServer, connect } from "node:net";
 import { join } from "node:path";
 import { startMesh, startMeshDownload } from "./src/easytier.js";
 import { validateMeshTarget } from "./src/easytier.js";
+import { control, updates } from "./registry.mjs";
+import { readFile } from "node:fs/promises";
 
 let mesh, runtime, gate;
 const sockets = new Set();
@@ -46,6 +48,8 @@ async function disconnect() {
   }
 }
 async function call({ action, data: d }) {
+  if (action === "registry") return control(d.op, d.body);
+  if (action === "update") return updates(d.op, d.current);
   if (action === "connect") {
     if (mesh || gate) throw Error("请先断开当前网络。");
     const { ip, udp, seed, secret, port, quic, pluginPort } = d;
@@ -102,8 +106,12 @@ async function call({ action, data: d }) {
   }
   if (action === "download") {
     if (runtime) throw Error("下载插件已启动。");
-    const { role, coordinator, token, up, down, allow } = d;
+    const { role, coordinator, up, down, allow } = d;
     const agent = role === "agent";
+    const dataDir = join(process.argv[2], "easytier", role);
+    const token = agent && d.restore
+      ? JSON.parse(await readFile(join(dataDir,"identity.json"),"utf8")).token
+      : d.token;
     if (
       !["agent", "coordinator"].includes(role) ||
       ![up, down].every((n) => Number.isFinite(n) && n >= 0.01 && n <= 100000)
@@ -121,7 +129,7 @@ async function call({ action, data: d }) {
       port: 0,
       coordinator: agent ? coordinator : undefined,
       token: agent ? token : undefined,
-      dataDir: join(process.argv[2], "easytier", role),
+      dataDir,
       name: process.argv[3],
       upMbps: up,
       downMbps: down,

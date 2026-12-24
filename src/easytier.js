@@ -8,12 +8,13 @@ import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {promisify} from 'node:util';
-import {isMeshIP} from './tunnel.js';
+import {isIPv4} from 'node:net';
 import {startRuntime} from './runtime.js';
 
 const execute = promisify(execFile);
 const loopback = '127.0.0.1';
 const validPort = n => Number.isInteger(n) && n >= 1024 && n <= 65535;
+const isMeshIP = ip => isIPv4(ip) && ip.startsWith('10.203.') && +ip.split('.')[2]<255 && +ip.split('.')[3]>=1 && +ip.split('.')[3]<=253;
 const program = name => process.platform === 'win32' ? `${name}.exe` : name;
 
 async function localPort() {
@@ -198,7 +199,7 @@ export async function startMesh(settings) {
     return `http://${local}`;
   }
   async function forward(host,remotePort) {
-    if (!isMeshIP(host) || host === ip || !validPort(remotePort)) throw Error('请选择其他组网设备。');
+    if (!isMeshIP(host) || host === ip || host.slice(0,host.lastIndexOf('.')) !== ip.slice(0,ip.lastIndexOf('.')) || !validPort(remotePort)) throw Error('请选择当前网络中的其他设备。');
     if (dead || closing) throw Error('EasyTier 已停止。');
     const target = `${host}:${remotePort}`;
     if (!forwards.has(target)) {

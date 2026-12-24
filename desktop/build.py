@@ -84,6 +84,11 @@ with tempfile.TemporaryDirectory(prefix='ictp-win-') as tmp:
         shutil.copytree(client/'web/dist',app/'panel',dirs_exist_ok=True)
         shutil.copy2(client/'target/x86_64-pc-windows-msvc/release/ictp-client.exe',app/'bin')
         shutil.copy2(client/'bridge.mjs',app)
+        shutil.copy2(client/'registry.mjs',app)
+        shutil.copytree(client/'web/node_modules/jose',app/'node_modules/jose')
+        for lib in ['qrcode.vue','jsqr']:
+            license_file=next((client/'web/node_modules'/lib).glob('LICENSE*'))
+            shutil.copy2(license_file, app/'licenses'/f'LICENSE-{lib}.txt')
     (app/'package.json').write_text('{"type":"module","private":true}\n',encoding='utf8')
     (stage/'使用说明.txt').write_text(((root/'desktop' if args.legacy else client)/'使用说明.txt').read_text(encoding='utf8'),encoding='utf-8-sig')
     ico=Path(tmp)/'app.ico'

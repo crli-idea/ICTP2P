@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, nextTick } from "vue";
+import { QrcodeSvg } from "qrcode.vue";
+import Scanner from "./Scanner.vue";
 import {
   Laptop,
   Monitor,
@@ -26,6 +28,7 @@ import {
   Menu,
   Link2,
   Unplug,
+  QrCode,
   Activity,
 } from "lucide-vue-next";
 import { Terminal } from "@xterm/xterm";
@@ -84,6 +87,15 @@ const desc: any = {
 };
 const peer = computed(() => state.value?.peers[device.value]),
   net = computed(() => state.value?.network);
+const group = ref(""),
+  label = ref(""),
+  invite = ref<any>(),
+  update = ref<any>(),
+  manual = ref(false);
+const groups = computed<any[]>(() => state.value?.directory.networks || []);
+const current = computed(() => groups.value.find((n) => n.id === group.value));
+const pending = computed(() => state.value?.directory.incoming || []);
+let updateTimer = 0;
 const link = (p: any) => net.value?.peers.find((item: any) => item.ip === p.ip);
 const online = computed(() =>
   peer.value ? link(peer.value)?.direct : !!net.value,
@@ -112,7 +124,7 @@ async function api(name: string, d: any = {}) {
       Authorization: "Bearer " + token,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify(d),
+    body: JSON.stringify({ ...d, group: group.value }),
   });
   if (r.status === 403) throw Error("请从系统托盘重新打开控制台。");
   const data = await r.json();
@@ -124,10 +136,50 @@ async function refresh() {
     await refreshing;
     if (!busy.value) return;
   }
+  const requested = group.value;
   refreshing = api("state")
-    .then((s) => { state.value = s; })
-    .catch((e) => { if (!exited.value) error.value = e.message; })
-    .finally(() => { refreshing = undefined; });
+    .then(async (s) => {
+      if (requested !== group.value) return;
+      const accepted = state.value?.directory.applying.find((t: any) =>
+        s.directory.networks.some((n: any) => n.id === t.network),
+      );
+      if (accepted && !dialog.value && !device.value && !busy.value) {
+        group.value = accepted.network;
+        s = await api("state");
+        tell("已加入网络");
+      }
+      if (
+        !s.group &&
+        !manual.value &&
+        !s.network &&
+        s.directory.networks.length
+      ) {
+        group.value = s.directory.networks[0].id;
+        s = await api("state");
+      }
+      if (state.value && s.group !== state.value.group) {
+        device.value = "";
+        remote.value = {};
+        close();
+      }
+      group.value = s.group;
+      if (device.value && !s.peers[device.value]) {
+        device.value = "";
+        close();
+      }
+      if (
+        dialog.value === "邀请设备" &&
+        s.directory.incoming.some((t: any) => t.network === s.group)
+      )
+        close();
+      state.value = s;
+    })
+    .catch((e) => {
+      if (!exited.value) error.value = e.message;
+    })
+    .finally(() => {
+      refreshing = undefined;
+    });
   await refreshing;
 }
 function tell(s: string) {
@@ -144,6 +196,8 @@ async function copy(s: string) {
   }
 }
 function close() {
+  clearTimeout(updateTimer);
+  invite.value = undefined;
   socket?.close();
   socket = undefined;
   term?.dispose();
@@ -153,6 +207,72 @@ function close() {
   network.value.secret = "";
   job.value.token = "";
   code.value = "";
+}
+function switchNetwork(id: string) {
+  return run(async () => {
+    manual.value = !id;
+    group.value = id;
+    drawer.value = false;
+    tab.value = "device";
+    device.value = "";
+    remote.value = {};
+    close();
+    await refresh();
+  });
+}
+function enroll(op: string) {
+  return run(async () => {
+    const result = await api(op, {
+      label: label.value.trim(),
+      link: code.value,
+    });
+    manual.value = false;
+    if (op === "create") group.value = result.network;
+    close();
+    label.value = "";
+    drawer.value = false;
+    tab.value = "device";
+    await refresh();
+    tell(op === "create" ? "网络已创建" : "已提交申请，请在邀请设备上确认");
+  });
+}
+function showInvite() {
+  return run(async () => {
+    invite.value = await api("invite", { network: group.value });
+    show("邀请设备");
+  });
+}
+function manage(op: string, id = "") {
+  if (
+    op === "dissolve" &&
+    !confirm(`解散「${current.value.label}」？所有设备都将断开，无法撤销。`)
+  )
+    return;
+  if (
+    op === "remove" &&
+    !confirm("移除这台设备并更换组网密钥？其他成员将短暂重连。")
+  )
+    return;
+  act(
+    op,
+    {
+      network: group.value,
+      target: id,
+      allow: !current.value.delegates.includes(id),
+    },
+    "已更新成员",
+  );
+}
+function checkUpdate(op = "checkUpdate") {
+  return run(async () => {
+    if (op === "checkUpdate") {
+      update.value = undefined;
+      show("软件更新");
+    }
+    update.value = await api(op);
+    if (dialog.value === "软件更新" && update.value.downloading)
+      updateTimer = window.setTimeout(() => checkUpdate("updateStatus"), 1200);
+  });
 }
 function show(name: string) {
   error.value = "";
@@ -271,7 +391,10 @@ async function present(s: any) {
     const ws = new WebSocket("ws://" + location.host + "/terminal");
     socket = ws;
     ws.binaryType = "arraybuffer";
-    ws.onopen = () => ws.send(JSON.stringify({ token, session: s.session }));
+    ws.onopen = () =>
+      ws.send(
+        JSON.stringify({ token, session: s.session, group: group.value }),
+      );
     ws.onmessage = (e) =>
       term?.write(typeof e.data === "string" ? e.data : new Uint8Array(e.data));
     ws.onclose = () => {
@@ -325,6 +448,25 @@ onUnmounted(() => {
           /></svg
         >ICTP2P
       </div>
+      <div class="switcher">
+        <label v-if="groups.length"
+          >当前网络
+          <select
+            :value="group"
+            @change="switchNetwork(($event.target as HTMLSelectElement).value)"
+            :disabled="busy"
+          >
+            <option v-for="n in groups" :key="n.id" :value="n.id">
+              {{ n.label }} · {{ n.ip }}
+            </option>
+            <option value="">手动配置</option>
+          </select>
+        </label>
+        <div class="inline">
+          <button @click="show('创建网络')"><Plus />创建</button>
+          <button @click="show('加入网络')"><QrCode />加入</button>
+        </div>
+      </div>
       <nav>
         <button
           v-for="[key, text, icon] in pages"
@@ -336,7 +478,12 @@ onUnmounted(() => {
         </button>
       </nav>
       <div class="section">
-        已配对设备<button title="配对设备" @click="show('配对设备')">
+        {{ current ? "网络成员" : "已配对设备"
+        }}<button
+          v-if="!current || current.invite"
+          :title="current ? '邀请设备' : '配对设备'"
+          @click="current ? showInvite() : show('配对设备')"
+        >
           <Plus />
         </button>
       </div>
@@ -351,9 +498,16 @@ onUnmounted(() => {
         </button>
       </nav>
       <p v-if="!Object.keys(state.peers).length" class="hint">
-        配对后，设备会显示在这里。
+        {{
+          current
+            ? "其他设备加入后会显示在这里。"
+            : "创建或加入网络后查看设备。"
+        }}
       </p>
       <div class="bottom">
+        <button @click="checkUpdate()">
+          <RefreshCw />检查更新 · {{ state.version }}
+        </button>
         <a
           href="https://et.1663543.xyz/"
           target="_blank"
@@ -374,10 +528,47 @@ onUnmounted(() => {
           @click="refresh().then(() => navigate(tab, device))"
         >
           <RefreshCw /></button
-        ><button @click="show('配对设备')"><Plus />配对设备</button>
+        ><button v-if="current?.invite" @click="showInvite">
+          <QrCode />邀请设备
+        </button>
+        <button v-else @click="show('加入网络')"><QrCode />加入网络</button>
       </header>
       <div class="body">
         <p class="error" v-if="error && !dialog">{{ error }}</p>
+        <p v-if="state.syncError" class="error">
+          成员同步中断，正在重试。{{ state.syncError }}
+        </p>
+        <p v-if="current?.warning" class="error">{{ current.warning }}</p>
+        <section class="request" v-for="t in pending" :key="t.request">
+          <div>
+            <strong>{{ t.name }} 申请加入「{{ t.label }}」</strong>
+            <p>请核对申请设备指纹。入网后默认无插件权限。</p>
+            <code>{{ t.target }}</code>
+          </div>
+          <button class="danger" @click="act('reject', t, '已拒绝申请')">
+            拒绝
+          </button>
+          <button class="primary" @click="act('approve', t, '已允许加入')">
+            允许加入
+          </button>
+        </section>
+        <div
+          class="request"
+          v-for="t in state.directory.applying"
+          :key="t.network"
+        >
+          <div>
+            <strong>正在等待「{{ t.label }}」邀请方确认</strong>
+            <p>本机设备指纹</p>
+            <code>{{ state.self.id }}</code>
+          </div>
+        </div>
+        <div v-if="current" class="network-name">
+          <Network /><strong>{{ current.label }}</strong
+          ><span
+            >{{ current.ip }} · {{ current.owner ? "所有者" : "成员" }}</span
+          >
+        </div>
         <template v-if="tab === 'device' || tab === 'network'">
           <section class="hero">
             <svg viewBox="0 0 420 226" class="mesh" aria-hidden="true">
@@ -442,18 +633,48 @@ onUnmounted(() => {
               <p v-if="peer">{{ peer.ip }} · {{ link(peer)?.ms ?? "—" }} ms</p>
               <p v-else>
                 {{ state.self.os === "windows" ? "Windows" : state.self.os }} ·
-                本机　{{ net ? net.ip : "尚未加入虚拟网络" }}
+                本机　{{
+                  net
+                    ? net.ip
+                    : current?.paused
+                      ? "网络已暂停"
+                      : current
+                        ? "等待连接"
+                        : "尚未加入虚拟网络"
+                }}
               </p>
               <div class="buttons" v-if="!peer">
-                <button v-if="!net" class="bright" @click="connect">
-                  <Link2 />连接网络</button
-                ><button v-else @click="disconnect"><Unplug />断开网络</button
-                ><button
-                  v-if="net"
+                <template v-if="!net && !current">
+                  <button class="bright" @click="show('创建网络')">
+                    <Plus />创建网络
+                  </button>
+                  <button @click="show('加入网络')"><QrCode />扫码加入</button>
+                  <button @click="show('加入网络')">
+                    <Link2 />粘贴邀请链接
+                  </button>
+                </template>
+                <button v-else-if="!net" @click="act('resume')">
+                  <Power />恢复连接
+                </button>
+                <button v-else @click="disconnect">
+                  <Unplug />{{ current ? "暂停网络" : "断开网络" }}
+                </button>
+                <button
+                  v-if="current"
+                  class="bright"
+                  @click="navigate('network')"
+                >
+                  管理网络
+                </button>
+                <button
+                  v-if="net && !current"
                   class="bright"
                   @click="copy(state.self.code)"
                 >
                   <Copy />复制设备名片
+                </button>
+                <button v-if="net && !current" @click="show('配对设备')">
+                  配对设备
                 </button>
               </div>
               <div v-else class="buttons">
@@ -468,6 +689,13 @@ onUnmounted(() => {
               </div>
             </div>
           </section>
+          <button
+            v-if="!net && !current && !peer"
+            class="text tip"
+            @click="connect"
+          >
+            使用旧版密钥手动连接
+          </button>
           <div class="stats" v-if="!peer">
             <div>
               <Radio />引导节点<strong>{{
@@ -525,7 +753,8 @@ onUnmounted(() => {
               <strong>{{ p.name }}</strong>
               <p>{{ desc[p.id] }}</p>
               <small v-if="tab === 'plugins'" class="version"
-                >v{{ p.version }} · {{ p.access === "device" ? "按设备授权" : "下载令牌" }}</small
+                >v{{ p.version }} ·
+                {{ p.access === "device" ? "按设备授权" : "下载令牌" }}</small
               ><ChevronRight class="go" />
             </button>
           </div>
@@ -548,12 +777,46 @@ onUnmounted(() => {
         </template>
         <template v-if="tab === 'network'"
           ><div class="heading"><h2>网络中的设备</h2></div>
-          <div v-for="p in net?.peers" class="line">
+          <div
+            v-if="current"
+            v-for="(p, id) in state.peers"
+            class="line member"
+          >
+            <Monitor /><strong>{{ p.name }}</strong
+            ><code>{{ p.ip }}</code>
+            <span>{{
+              link(p)?.direct ? `直连 · ${link(p).ms} ms` : "未直连"
+            }}</span>
+            <button @click="grant(String(id))">授权</button>
+            <template v-if="current.owner">
+              <button @click="manage('delegate', String(id))">
+                {{ current.delegates.includes(id) ? "收回邀请权" : "允许邀请" }}
+              </button>
+              <button class="danger" @click="manage('remove', String(id))">
+                移除
+              </button>
+            </template>
+          </div>
+          <div v-if="!current" v-for="p in net?.peers" class="line">
             <Monitor /><strong>{{ p.name || p.ip }}</strong
             ><code>{{ p.ip }}</code
             ><span>{{ p.direct ? `直连 · ${p.ms} ms` : "等待直连" }}</span>
           </div>
-          <p v-if="!net?.peers.length" class="empty">暂未发现其他设备。</p>
+          <p
+            v-if="
+              current ? !Object.keys(state.peers).length : !net?.peers.length
+            "
+            class="empty"
+          >
+            暂未发现其他设备。
+          </p>
+          <button
+            v-if="current?.owner"
+            class="danger"
+            @click="manage('dissolve')"
+          >
+            解散网络
+          </button>
           <p class="tip">引导地址　{{ state.settings.seed }}</p></template
         >
         <template v-if="tab === 'permissions'"
@@ -568,7 +831,7 @@ onUnmounted(() => {
             ><button @click="grant(String(id))">编辑授权</button>
           </div>
           <p v-if="!Object.keys(state.peers).length" class="empty">
-            还没有配对设备。双方交换设备名片后，可以分别设置权限。
+            暂无其他设备。加入网络后可以分别设置权限。
           </p></template
         >
         <template v-if="tab === 'sessions'"
@@ -603,7 +866,101 @@ onUnmounted(() => {
             <X />
           </button>
         </div>
-        <template v-if="dialog === '连接虚拟网络'">
+        <template v-if="dialog === '创建网络'">
+          <label
+            >网络名称<input
+              maxlength="40"
+              placeholder="例如，家庭网络"
+              v-model="label"
+              @keyup.enter="enroll('create')"
+          /></label>
+          <p>本机成为网络所有者。加入的设备默认无权访问本机服务。</p>
+          <button
+            class="primary"
+            :disabled="!label.trim() || busy"
+            @click="enroll('create')"
+          >
+            创建并连接
+          </button>
+        </template>
+        <template v-else-if="dialog === '加入网络'">
+          <Scanner @decoded="code = $event" />
+          <label
+            >邀请链接<textarea
+              rows="3"
+              v-model.trim="code"
+              placeholder="粘贴另一台设备生成的完整链接"
+            ></textarea>
+          </label>
+          <button
+            class="primary"
+            :disabled="!code || busy"
+            @click="enroll('join')"
+          >
+            申请加入
+          </button>
+        </template>
+        <template v-else-if="dialog === '邀请设备' && invite">
+          <strong>{{ current.label }}</strong>
+          <QrcodeSvg
+            class="qr"
+            :value="invite.link"
+            :size="264"
+            :margin="4"
+            level="M"
+          />
+          <p>
+            在另一台设备上选择「扫码加入」。二维码仅可使用一次，{{
+              new Date(invite.expires * 1000).toLocaleTimeString()
+            }}
+            到期。
+          </p>
+          <details>
+            <summary>查看邀请链接</summary>
+            <code>{{ invite.link }}</code>
+          </details>
+          <button class="primary" @click="copy(invite.link)">
+            <Copy />复制邀请链接
+          </button>
+          <button @click="close">返回等待确认</button>
+        </template>
+        <template v-else-if="dialog === '软件更新'">
+          <strong>当前版本 {{ state.version }}</strong>
+          <template v-if="update?.version">
+            <p>
+              {{
+                update.available
+                  ? `发现新版本 ${update.version}`
+                  : "已是最新版本"
+              }}
+            </p>
+            <p>{{ update.notes }}</p>
+            <template v-if="update.available && update.windows">
+              <progress
+                v-if="update.downloading"
+                :max="update.size"
+                :value="update.received"
+              ></progress>
+              <template v-else-if="update.path"
+                ><p>
+                  签名和文件校验通过。退出客户端，将新包解压到新目录后打开
+                  ICTP2P.exe。
+                </p>
+                <code>{{ update.path }}</code></template
+              >
+              <button
+                v-else
+                class="primary"
+                @click="checkUpdate('downloadUpdate')"
+              >
+                下载并校验 Windows 便携包 ·
+                {{ (update.size / 1048576).toFixed(1) }} MB
+              </button>
+              <p v-if="update.error" class="error">{{ update.error }}</p>
+            </template>
+          </template>
+        </template>
+        <template v-else-if="dialog === '连接虚拟网络'">
           <label>本机虚拟 IP<input v-model.trim="network.ip" /></label>
           <p>使用 10.203.0.1 至 10.203.0.253，每台设备选不同地址。</p>
           <label
@@ -688,7 +1045,11 @@ onUnmounted(() => {
             @click="act('grant', { id: device, grants }, '已更新授权')"
           >
             保存授权</button
-          ><button class="danger" @click="act('forget', { id: device })">
+          ><button
+            v-if="!current"
+            class="danger"
+            @click="act('forget', { id: device })"
+          >
             移除配对
           </button></template
         >

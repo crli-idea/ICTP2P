@@ -1,0 +1,33 @@
+name: Publish Windows portable release
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Mirror the exact package recorded in the tagged source
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/contents/deploy/registry/latest.json?ref=$GITHUB_SHA" \
+            -H 'Accept: application/vnd.github.raw+json' > latest.json
+          jq -er '.manifest' latest.json > manifest.json
+          version=$(jq -er .version manifest.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "v$version" == "$GITHUB_REF_NAME" ]]
+          file="ICTP2P-$version-Windows-x64.zip"
+          curl --fail --retry 3 --retry-all-errors --max-time 900 \
+            "https://et.1663543.xyz/ictp/releases/$file" --output "$file"
+          sha=$(jq -er .sha256 manifest.json)
+          [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
+          echo "$sha  $file" | sha256sum -c -
+          jq -r .notes manifest.json > notes.md
+          printf '\nSHA-256 `%s`\n' "$sha" >> notes.md
+          gh release create "$GITHUB_REF_NAME" "$file" latest.json --verify-tag \
+            --title "ICTP2P $version" --notes-file notes.md

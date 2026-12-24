@@ -6,13 +6,15 @@
 
 ## EasyTier 直连与 QUIC
 
-Windows 插件版解压 ZIP，双击 `ICTP2P.exe`，在「我的设备」连接虚拟网络。两台机器分别使用 `10.203.0.1` 和 `10.203.0.2`。一端生成组网密钥，另一端输入相同密钥。默认使用 EasyTier 用户态网络，无需安装 Tailscale。
+[下载 Windows x64 便携包](https://et.1663543.xyz/ictp/releases/ICTP2P-0.3.0-Windows-x64.zip)。解压 ZIP，双击 `ICTP2P.exe`。首次使用选「创建网络」，再用「邀请设备」生成二维码或链接。另一端扫码、选图或粘贴链接，邀请方核对指纹后确认。邀请限用一次，5 分钟过期。默认使用 EasyTier 用户态网络，无需安装 Tailscale 或登录管理后台。首次升级先从托盘退出旧程序。0.3.0 起可在「检查更新」下载并校验新包，退出后解压到新目录运行。
 
-Windows 客户端自带 SSH 终端、SSH CA、远程桌面、HTTP 网页、Agent 状态和分布式下载。六个插件随客户端更新，默认关闭。在两端交换名片并核对设备指纹。目标端在「插件中心」开启服务，在「访问权限」里选择设备授权。访问端点击已配对设备，查询可用功能。[内置插件](plugins/README.md) · [Windows 使用说明](client/使用说明.txt) · [客户端架构](docs/index.html#program)
+左侧切换网络，其他网络继续运行。协调服务按网络分配 `10.203.1.0/24` 至 `10.203.254.0/24`，默认每台设备最多加入 12 个网络，每个网络最多 64 台设备。服务端保存设备证书、成员关系和逐设备加密的组网密钥。重启时需连接协调服务。在线客户端每 5 秒同步一次，移除成员后会轮换密钥，尚未同步的旧连接可能短暂继续。插件按网络恢复，授权按成员身份保存，重新入网需重新授权。可通过「手动配置」继续使用 0.2 版密钥和名片。
+
+Windows 客户端自带 SSH 终端、SSH CA、远程桌面、HTTP 网页、Agent 状态和分布式下载。六个插件随客户端更新，默认关闭。目标端在「插件中心」开启服务，在「访问权限」里选择设备授权。访问端点击已配对设备，查询可用功能。[内置插件](plugins/README.md) · [Windows 使用说明](client/使用说明.txt) · [客户端架构](docs/index.html#program)
 
 协作下载需要另行启动下载插件。汇聚机复制下载令牌，协作节点输入该令牌及汇聚机虚拟地址。下载令牌和组网密钥分开使用。停止下载后组网继续运行。
 
-选择引导地址时按网络条件填写。
+手动模式或命令行中可以按网络条件填写引导地址。
 
 * 同一局域网可以直接填 `udp://汇聚机实际IPv4:11010`，汇聚机和其他节点均可填写此地址。机器之间需要能访问对应 UDP 端口。
 * 独立引导节点填 `wss://all.1663543.xyz/ictp/seed`，通过 Nginx 复用 HTTPS 的 TCP 443。客户端校验服务器证书。引导服务器无需公网 UDP 入站。两台设备仍各自使用 UDP 打洞和直传，默认本机端口是 11010。旧配置需要手动改引导地址。
@@ -63,13 +65,28 @@ Nginx 通过 HTTPS 443 提供页面。后台和配置服务仅在主机回环地
 
 如需手动接入另一台已获授权的机器，在该机器上保持 `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:22020:127.0.0.1:22020 aliyun` 运行，再为需要接受配置下发的 EasyTier 核心添加 `--config-server tcp://127.0.0.1:22020/admin` 和唯一、固定的 `--machine-id <UUID>`。只在信任该控制台时启用。已存在的本地网络继续由原配置管理。
 
+### 客户端邀请与版本发布
+
+在本机向已有 EasyTier Web 与 Nginx 的服务器部署时执行 `python deploy/registry/publish.py aliyun`。脚本使用本地 Docker 编译 Go 服务，通过 SSH 安装用户级 `ictp-registry.service`。Nginx 继续使用回环端口 11211，Registry 处理 `/ictp/v1`、`/ictp/join`、`/ictp/releases/`，其余请求转到 11212 的原管理页。成员数据保存在服务器的 `~/.local/share/ictp-registry/registry.json`。创建网络无需账号，公网请求按来源限速。邀请仅在申请方提交链接且邀请方确认后生效。
+
+从项目根目录构建并验证便携版。`scripts/invite-lab.mjs` 默认使用线上服务和临时设备，结束时解散测试网络。可以设置 `ICTP_REGISTRY=http://127.0.0.1:19191/ictp` 使用本地 Registry。`ICTP_EXPECT_DIRECT=1` 要求两端实际建立直连。
+
+```powershell
+python desktop/build.py
+python -m zipfile -e artifacts/ICTP2P-Windows-x64.zip artifacts/package-test
+node scripts/invite-lab.mjs artifacts/package-test/ICTP2P/app
+node scripts/plugin-lab.mjs artifacts/package-test/ICTP2P/app --ssh
+```
+
+发布时先更新 `client/Cargo.toml` 和 `Cargo.lock` 中的版本并重新构建、验证。使用 `node deploy/registry/release.mjs aliyun "本版更新内容"` 签名并上传，再将 `deploy/registry/latest.json` 与代码一起提交，推送对应的 `vX.Y.Z` 标签。GitHub Actions 从下载站取回 ZIP，核对该标签记录的 SHA-256 后创建 Release。签名私钥由发布人保管，默认路径为 `%LOCALAPPDATA%\ICTP2P-release\signing.pem`，可通过 `ICTP_RELEASE_KEY` 指定位置。
+
 ## WireGuard 组网现状
 
 协作下载可以直接使用已有网络。`home` 同时调度和收文件，`peer-a` 下载并回传。普通模式要求双方能互访业务端口。需要固定虚拟 IP 时，可手动交换 WireGuard 公钥和 UDP 地址。两端都在 NAT 后面时，可以用 Go Control 帮助发现地址。
 
 容器实验已实现独立设备凭证认证、固定虚拟 IP、公钥绑定和 Linux 容器内的 WireGuard 接口。双 NAT 实验中，节点先与 control 的 WireGuard 端口握手；control 读取每个节点实际的公网 UDP 端点并交换给其他节点。两端主动发包后建立直连，业务测速和传块不经过 control。已在端口保持型 NAT 仿真中验证无入站端口映射的直连；端点相关映射、对称 NAT、UDP 封锁、Windows 宿主机组网和阿里云部署尚未验证或实现。
 
-Windows x64 客户端解压整个 ZIP 后双击 `ICTP2P.exe`，进入「分布式下载」。新用户默认局域网直连。手动配对和自动发现共用应用内 WireGuard，下载时无需安装系统虚拟网卡。已有 Tailscale 用户可继续使用原有网络，可能通过 DERP 中继传输。SSH CA 仍使用原有组网服务。[使用说明](desktop/使用说明.txt) · [系统拓扑及客户端架构](docs/index.html#program)
+旧版 Windows WireGuard 客户端（构建参数 `--legacy`）解压整个 ZIP 后双击 `ICTP2P.exe`，进入「分布式下载」。新用户默认局域网直连。手动配对和自动发现共用应用内 WireGuard，下载时无需安装系统虚拟网卡。已有 Tailscale 用户可继续使用原有网络，可能通过 DERP 中继传输。SSH CA 仍使用原有组网服务。[使用说明](desktop/使用说明.txt) · [系统拓扑及客户端架构](docs/index.html#program)
 
 ## Linux x64 下载节点
 

@@ -33,7 +33,8 @@ impl Card {
         let c: Self = serde_json::from_slice(&B64.decode(body)?)?;
         let [a, b, d, n] = c.ip.parse::<std::net::Ipv4Addr>()?.octets();
         ensure!(
-            (a, b, d) == (10, 203, 0)
+            (a, b) == (10, 203)
+                && d < 255
                 && (1..=253).contains(&n)
                 && c.port >= 1024
                 && c.name.len() <= 128,
@@ -63,10 +64,19 @@ pub struct Peer {
 pub struct Config {
     pub peers: BTreeMap<String, Peer>,
     pub network: Option<serde_json::Value>,
+    #[serde(default)]
+    pub enabled: BTreeMap<String, serde_json::Value>,
+    #[serde(default)]
+    pub paused: bool,
+    #[serde(default)]
+    pub registered: bool,
+    #[serde(default)]
+    pub memberships: BTreeMap<String, String>,
 }
+#[derive(Clone)]
 pub struct Identity {
     pub cert: Vec<u8>,
-    key: Vec<u8>,
+    pub(crate) key: Vec<u8>,
 }
 impl Identity {
     fn keys(&self) -> (Vec<CertificateDer<'static>>, PrivateKeyDer<'static>) {

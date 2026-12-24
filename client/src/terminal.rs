@@ -34,6 +34,7 @@ async fn terminal(socket: &mut WebSocket, app: App) -> Result<()> {
     };
     let msg: serde_json::Value = serde_json::from_str(&first)?;
     ensure!(msg["token"] == app.token, "本机身份无效");
+    let app = crate::groups::select(&app, &msg).await?;
     let (session, stop) = app
         .host
         .lock()

@@ -1,4 +1,5 @@
 mod gateway;
+mod groups;
 mod identity;
 mod network;
 mod plugins;
@@ -100,6 +101,8 @@ struct Client {
     port: u16,
     shutdown: CancellationToken,
     mutation: Mutex<()>,
+    groups: groups::Groups,
+    managed: bool,
 }
 type App = Arc<Client>;
 fn data_dir() -> Result<PathBuf> {
@@ -186,7 +189,7 @@ async fn action(app: App, op: &str, d: Value) -> Result<Value> {
             let mut h = app.host.lock().await;
             let mut cfg = h.store.cfg.clone();
             cfg.network = Some(
-                json!({"ip":ip,"port":d["port"],"pluginPort":port,"seed":d["seed"],"udp":d["udp"],"quic":d["quic"]}),
+                json!({"ip":ip,"port":d["port"],"pluginPort":port,"seed":d["seed"],"udp":d["udp"],"quic":d["quic"],"epoch":d["epoch"]}),
             );
             if let Err(e) = h.store.save(cfg) {
                 drop(h);
@@ -229,10 +232,23 @@ async fn action(app: App, op: &str, d: Value) -> Result<Value> {
                         .filter_map(|v| v.0["port"].as_u64().map(|p| p as u16)),
                 );
                 let cfg = service.start(&d, &app.dir, &reserved).await?;
+                if app.managed {
+                    let mut next = h.store.cfg.clone();
+                    next.enabled
+                        .insert(id.into(), json!({"plugin":id,"port":cfg["port"]}));
+                    h.store.save(next)?;
+                }
                 h.services
                     .insert(id.into(), (cfg, CancellationToken::new()));
-            } else if let Some((_, stop)) = h.services.remove(id) {
-                stop.cancel();
+            } else {
+                if app.managed {
+                    let mut next = h.store.cfg.clone();
+                    next.enabled.remove(id);
+                    h.store.save(next)?;
+                }
+                if let Some((_, stop)) = h.services.remove(id) {
+                    stop.cancel();
+                }
             }
         }
         "open" => return gateway::open(app.clone(), &d).await,
@@ -246,6 +262,18 @@ async fn action(app: App, op: &str, d: Value) -> Result<Value> {
             {
                 stop.cancel()
             }
+        }
+        "download" | "stop" if app.managed => {
+            let result = app.network.call(op, d.clone()).await?;
+            let mut h = app.host.lock().await;
+            let mut next = h.store.cfg.clone();
+            if op == "stop" {
+                next.enabled.remove("download");
+            } else {
+                next.enabled.insert("download".into(),json!({"role":d["role"],"coordinator":d["coordinator"],"up":d["up"],"down":d["down"],"allow":d["allow"],"restore":true}));
+            }
+            h.store.save(next)?;
+            return Ok(result);
         }
         "download" | "stop" | "token" => return app.network.call(op, d).await,
         "agents" => return plugins::agents().await,
@@ -266,7 +294,7 @@ async fn handle(
     {
         return StatusCode::FORBIDDEN.into_response();
     }
-    match action(app, &op, d).await {
+    match groups::route(app, &op, d).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => (
             StatusCode::BAD_REQUEST,
@@ -310,7 +338,10 @@ async fn main() -> Result<()> {
         port,
         shutdown: shutdown.clone(),
         mutation: Mutex::new(()),
+        groups: Default::default(),
+        managed: false,
     });
+    groups::start(app.clone()).await?;
     let router=Router::new().route("/api/{op}",post(handle)).route("/terminal",get(terminal::upgrade)).layer(DefaultBodyLimit::max(16384))
         .fallback_service(ServeDir::new("panel")).with_state(app.clone()).layer(axum::middleware::from_fn(|req:axum::extract::Request,next:axum::middleware::Next|async move{
             let mut r=next.run(req).await;

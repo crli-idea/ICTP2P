@@ -602,3 +602,78 @@ summary {
 .tile:has(.version) {
   padding-bottom: 18px;
 }
+.switcher {
+  margin: 0 2px 12px;
+  padding: 10px;
+  border: 1px solid #d8e8e4;
+  background: #f4faf8;
+  border-radius: 12px;
+}
+.switcher label {
+  font-size: 12px;
+  color: #4c716c;
+  margin-bottom: 6px;
+}
+.switcher select {
+  background: white;
+  color: #1b3b40;
+  padding: 7px 5px;
+}
+.switcher button {
+  flex: 1;
+  padding: 5px;
+  gap: 6px;
+  justify-content: center;
+  color: #08695c;
+}
+.network-name,
+.request {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 0 16px;
+}
+.network-name strong {
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+.network-name span {
+  color: #627786;
+}
+.request {
+  padding: 16px;
+  border: 1px solid #95d3bc;
+  border-radius: 14px;
+  background: #effbf7;
+}
+.request div {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.request code {
+  margin-top: 6px;
+}
+.qr {
+  display: block;
+  width: min(100%, 288px);
+  height: auto;
+  margin: auto;
+  stroke-width: 0;
+}
+.line.member {
+  flex-wrap: wrap;
+}
+progress {
+  width: 100%;
+  accent-color: #06776a;
+}
+aside {
+  overflow-y: auto;
+}
+aside > * {
+  flex-shrink: 0;
+}
+.devices {
+  overflow: visible;
+}

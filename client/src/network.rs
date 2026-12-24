@@ -35,7 +35,7 @@ impl NetworkManager {
         // A cancelled browser request must not leave its reply in the next call's pipe.
         tokio::spawn(async move {
             loop {
-                let (req, reply) = tokio::select! {r=rx.recv()=>match r{Some(r)=>r,None=>break},_=child.wait()=>break};
+                let (req, reply) = tokio::select! {r=rx.recv()=>match r{Some(r)=>r,None=>break},_=child.wait()=>break,_=shutdown.cancelled()=>break};
                 if input
                     .write_all(format!("{req}\n").as_bytes())
                     .await
