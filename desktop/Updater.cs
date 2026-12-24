@@ -114,7 +114,8 @@ class Updater {
         try { File.Delete(Zip); } catch (IOException) {}
     }
     static int Main(string[] args) {
-        Console.OutputEncoding = new UTF8Encoding(false);
+        // The detached worker has a redirected pipe but no Windows console.
+        var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
         bool requested = false, stopped = false;
         try {
             Check(args.Length == 1 && Regex.IsMatch(Path.GetFileName(Work), @"^\.ictp-update-[a-f0-9]{32}$"), "更新目录无效。");
@@ -122,8 +123,7 @@ class Updater {
             using (var apply = EventWaitHandle.OpenExisting(Environment.GetEnvironmentVariable("ICTP_UPDATE_EVENT"))) {
                 Check(String.Equals(parent.MainModule.FileName, Launcher, StringComparison.OrdinalIgnoreCase), "启动程序与安装目录不匹配。");
                 Prepare(args[0]);
-                Console.WriteLine("ready");
-                Console.Out.Flush();
+                output.WriteLine("ready");
                 requested = true;
                 apply.Set();
                 Check(parent.WaitForExit(30000), "客户端未退出，未替换文件。");
@@ -142,7 +142,7 @@ class Updater {
         } catch (Exception error) {
             if (stopped) MessageBox.Show("更新未完成，备份保留在 " + Work + "\n" + error.Message, "ICTP2P");
             else if (requested) MessageBox.Show(error.Message, "ICTP2P 更新失败");
-            else Console.WriteLine(error.Message);
+            else output.WriteLine(error.Message);
             return 1;
         }
     }

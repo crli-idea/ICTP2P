@@ -289,8 +289,9 @@ async function install(info) {
     const worker = join(dir, "apply.exe");
     await copyFile(resolve("bin", "ictp-update.exe"), worker);
     await new Promise((ok, fail) => {
+      // Windows otherwise ties the worker to Node's job and kills it on exit.
       const child = spawn(worker, [info.sha256], {
-        cwd: dir, windowsHide: true, stdio: ["ignore", "pipe", "ignore"],
+        cwd: dir, detached: true, windowsHide: true, stdio: ["ignore", "pipe", "ignore"],
       });
       child.once("error", fail);
       const lines = createInterface({ input: child.stdout });
