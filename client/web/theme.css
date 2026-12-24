@@ -396,6 +396,20 @@ h1 {
 .overlay .terminal {
   width: min(100%, 920px);
 }
+.ssh-target span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.ssh-target small {
+  display: block;
+  color: #627786;
+}
+.share-heading {
+  border-top: 1px solid #e1e8eb;
+  padding-top: 16px;
+}
 .terminalBox {
   overflow: auto;
   background: #10272d;

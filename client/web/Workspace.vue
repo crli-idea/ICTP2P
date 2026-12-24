@@ -35,8 +35,11 @@ import {
 } from "lucide-vue-next";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-const token = location.hash.slice(1) || sessionStorage.getItem("panel") || "";
-if (token) sessionStorage.setItem("panel", token);
+const fragment = location.hash.slice(1);
+const handoff = fragment.startsWith("browser=")
+  ? new URLSearchParams(fragment)
+  : undefined;
+let token = handoff ? "" : fragment || sessionStorage.getItem("panel") || "";
 history.replaceState(null, "", "/");
 const state = ref<any>(),
   tab = ref("device"),
@@ -81,7 +84,7 @@ const icons: any = {
   download: Download,
 };
 const desc: any = {
-  "native-ssh": "设备授权后直接打开终端，自动签发 SSH 证书",
+  "native-ssh": "选择设备打开网页终端，或共享本机终端",
   ssh: "通过 OpenSSH 登录终端",
   http: "在浏览器打开指定网站",
   rdp: "在浏览器中登录远程桌面",
@@ -124,9 +127,19 @@ const services = computed(() =>
 );
 const visible = computed(() =>
   peer.value
-    ? services.value.filter((p) => p.id in remote.value && p.id !== "ca")
+    ? services.value.filter((p) => p.id === "native-ssh" || (p.id in remote.value && p.id !== "ca"))
     : plugins.value,
 );
+const sshHint = "请在目标设备上开启「内置 SSH」，再到「访问权限」授权本机。双方需使用 0.3.3 或更高版本。";
+const browserLink = ref("");
+function shareBrowser() {
+  return run(async () => {
+    const { ticket } = await api("newBrowserLink");
+    const params = new URLSearchParams({ browser: ticket, group: group.value });
+    browserLink.value = `${location.origin}/#${params}`;
+    show("在其他浏览器打开");
+  });
+}
 let timer: number,
   toastTimer: number,
   refreshing: Promise<void> | undefined,
@@ -141,7 +154,10 @@ async function api(name: string, d: any = {}) {
     },
     body: JSON.stringify({ ...d, group: group.value }),
   });
-  if (r.status === 403) throw Error("请从系统托盘重新打开控制台。");
+  if (r.status === 403)
+    throw Error(name === "redeemBrowserLink"
+      ? "链接已失效或已使用。请在原浏览器重新生成一次性链接。"
+      : "请从系统托盘打开控制台。要换浏览器，请在已登录的控制台点击「在其他浏览器打开」。");
   const data = await r.json();
   if (!r.ok) throw Error(data.error || "操作失败");
   return data;
@@ -221,6 +237,7 @@ function close() {
   resize = undefined;
   clearTimeout(updateTimer);
   invite.value = undefined;
+  browserLink.value = "";
   socket?.close();
   socket = undefined;
   term?.dispose();
@@ -393,13 +410,20 @@ function remoteAction(id: string) {
   }
   openService(id);
 }
-function openService(plugin: string) {
+function openService(plugin: string, id = device.value) {
   run(async () => {
+    let account = username.value;
+    if (plugin === "native-ssh") {
+      const info = await api("open", { id, plugin: "list" });
+      if (id === device.value) remote.value = info.services;
+      account = info.services[plugin];
+      if (!account) throw Error(`${state.value.peers[id].name} 尚未开放内置 SSH。${sshHint}`);
+    }
     const s = await api("open", {
-      id: device.value,
+      id,
       plugin,
-      account: plugin === "native-ssh" ? remote.value[plugin] : username.value,
-      certificate: useCA.value,
+      account,
+      certificate: plugin === "ssh" && useCA.value,
     });
     await refresh();
     if (plugin === "agent") {
@@ -470,7 +494,20 @@ const command = computed(() =>
     ? `mstsc /v:127.0.0.1:${result.value.port}`
     : `ssh -o HostKeyAlias=ictp-${result.value?.id} -p ${result.value?.port} ${result.value?.account}@127.0.0.1`,
 );
-onMounted(() => {
+onMounted(async () => {
+  if (handoff) {
+    try {
+      const reply = await api("redeemBrowserLink", { ticket: handoff.get("browser") });
+      token = reply.token;
+      group.value = handoff.get("group") || "";
+      manual.value = !group.value;
+      tab.value = "plugins";
+    } catch (e: any) {
+      error.value = e.message;
+      return;
+    }
+  }
+  if (token) sessionStorage.setItem("panel", token);
   refresh();
   timer = window.setInterval(() => {
     if (!document.hidden && !busy.value && !exited.value) refresh();
@@ -568,6 +605,7 @@ onUnmounted(() => {
         }}
       </p>
       <div class="bottom">
+        <button @click="shareBrowser"><ArrowUpRight />在其他浏览器打开</button>
         <button @click="checkUpdate()">
           <RefreshCw />检查更新 · {{ state.version }}
         </button>
@@ -785,7 +823,7 @@ onUnmounted(() => {
             <h2>
               {{
                 peer
-                  ? "对方允许的操作"
+                  ? "远程应用"
                   : tab === "plugins"
                     ? "内置插件"
                     : "本机插件"
@@ -823,23 +861,30 @@ onUnmounted(() => {
               v-for="p in visible"
               :key="p.id"
               :class="['tile', p.id]"
+              :disabled="p.id === 'native-ssh' && !!peer && (!online || busy)"
               @click="peer ? remoteAction(p.id) : configure(p)"
             >
               <div>
-                <em><component :is="icons[p.id]" /></em
-                ><small :class="{ ok: peer || p.active }">{{
+                <em><component :is="icons[p.id]" /></em>
+                <small v-if="p.id === 'native-ssh'" :class="{ ok: peer ? remote[p.id] && online : p.active }">
+                  {{ peer ? !online ? "未直连" : remote[p.id] ? "可连接" : "检查授权" : p.active ? "已共享本机" : "本机未共享" }}
+                </small>
+                <small v-else :class="{ ok: peer || p.active }">{{
                   peer ? "可连接" : p.active ? "已开启" : "未开启"
                 }}</small>
               </div>
               <strong>{{ p.name }}</strong>
-              <p>{{ desc[p.id] }}</p>
+              <p v-if="peer && p.id === 'native-ssh'">
+                {{ !online ? "请等待设备直连" : remote[p.id] ? `打开 ${remote[p.id]} 的网页终端` : "点击检查对方是否已开启并授权" }}
+              </p>
+              <p v-else>{{ desc[p.id] }}</p>
               <small v-if="tab === 'plugins'" class="version"
                 >v{{ p.version }} ·
                 {{ p.access === "device" ? "按设备授权" : "下载令牌" }}</small
               ><ChevronRight class="go" />
             </button>
           </div>
-          <div v-if="peer && !visible.length" class="empty">
+          <div v-if="peer && !Object.keys(remote).length" class="empty">
             {{
               busy
                 ? "正在查询对端授权…"
@@ -1274,6 +1319,13 @@ onUnmounted(() => {
           </div>
           <p>仅统计同名进程，不读取会话内容。</p></template
         >
+        <template v-else-if="dialog === '在其他浏览器打开'">
+          <p>把一次性链接粘贴到这台电脑的另一个浏览器，打开插件中心。链接生成后 60 秒内有效，只能使用一次。</p>
+          <p>打开后可管理整个本机客户端。请勿将链接发给他人。其他电脑请从各自的 ICTP2P 访问。</p>
+          <button class="primary" @click="copy(browserLink)"><Copy />复制一次性链接</button>
+          <input v-if="error" aria-label="一次性链接" readonly :value="browserLink" @focus="($event.target as HTMLInputElement).select()" />
+          <button @click="shareBrowser"><RefreshCw />重新生成链接</button>
+        </template>
         <template v-else-if="dialog === '退出客户端'"
           ><p>这将停止本次连接、共享和下载。</p>
           <button class="danger" @click="act('quit')">
@@ -1281,6 +1333,24 @@ onUnmounted(() => {
           </button></template
         >
         <template v-else-if="selected">
+          <template v-if="selected.id === 'native-ssh'">
+            <strong>连接其他设备</strong>
+            <p v-if="!Object.keys(state.peers).length">加入同一网络后，其他设备会显示在这里。</p>
+            <button
+              v-for="(target, id) in state.peers"
+              :key="id"
+              class="ssh-target"
+              :disabled="busy || !link(target)?.direct"
+              @click="openService('native-ssh', String(id))"
+            >
+              <Monitor />
+              <span>{{ target.name }}<small>{{ target.ip }}</small></span>
+              {{ link(target)?.direct ? "打开终端" : "未直连" }}
+              <ChevronRight />
+            </button>
+            <p>连接其他设备无需开启本机共享。由对方在「访问权限」中授权本机。</p>
+            <strong class="share-heading">共享本机终端</strong>
+          </template>
           <p>
             {{
               (

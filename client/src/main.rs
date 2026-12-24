@@ -103,6 +103,7 @@ struct Client {
     dir: PathBuf,
     name: String,
     token: String,
+    browser_link: Mutex<Option<(String, std::time::Instant)>>,
     port: u16,
     shutdown: CancellationToken,
     mutation: Mutex<()>,
@@ -331,12 +332,33 @@ async fn handle(
     headers: HeaderMap,
     Json(d): Json<Value>,
 ) -> Response {
-    if !app.host_ok(&headers)
-        || !headers
-            .get("authorization")
-            .is_some_and(|v| v == &format!("Bearer {}", app.token))
+    if !app.host_ok(&headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    // Only a local browser can exchange the fragment. Consume it under the
+    // lock, so simultaneous tabs cannot both redeem the same invitation.
+    if op == "redeemBrowserLink" {
+        let mut link = app.browser_link.lock().await;
+        if headers.contains_key("origin")
+            && link.as_ref().is_some_and(|(key, issued)| {
+                issued.elapsed().as_secs() < 60 && d["ticket"].as_str() == Some(key.as_str())
+            })
+        {
+            *link = None;
+            return Json(json!({"token":app.token})).into_response();
+        }
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if !headers
+        .get("authorization")
+        .is_some_and(|v| v == &format!("Bearer {}", app.token))
     {
         return StatusCode::FORBIDDEN.into_response();
+    }
+    if op == "newBrowserLink" {
+        let ticket = random();
+        *app.browser_link.lock().await = Some((ticket.clone(), std::time::Instant::now()));
+        return Json(json!({"ticket":ticket})).into_response();
     }
     match groups::route(app, &op, d).await {
         Ok(v) => Json(v).into_response(),
@@ -379,6 +401,7 @@ async fn main() -> Result<()> {
         dir,
         name,
         token: random(),
+        browser_link: Mutex::new(None),
         port,
         shutdown: shutdown.clone(),
         mutation: Mutex::new(()),

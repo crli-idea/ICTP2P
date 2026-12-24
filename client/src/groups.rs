@@ -79,6 +79,7 @@ fn instance(root: &App, id: &str) -> Result<App> {
         identity: root.identity.clone(),
         name: root.name.clone(),
         token: root.token.clone(),
+        browser_link: Mutex::new(None),
         port: root.port,
         mutation: Mutex::new(()),
         groups: Default::default(),
