@@ -16,12 +16,14 @@
 ```text
 发起端浏览器                 发起端宿主           目标端宿主              目标系统
 选择网络、设备和 SSH  ──→   查询获准服务  ─P2P→  核验设备、插件和账号
-选择账号和登录方式    ──→   准备会话      ─P2P→  按授权签发短期证书（可选）
-终端输入和回显        ←WS→  本机 SSH 客户端 ←P2P→  SSH 插件             ←→ sshd
+点击「内置 SSH」      ──→   生成临时密钥  ─P2P→  核验设备后签发单次连接证书
+终端输入和回显        ←WS→  russh 客户端  ←P2P→  russh 服务端         ←→ PTY 与 Shell
 关闭会话              ──→   释放会话资源  ────→  关闭对应连接
 ```
 
 浏览器连接本机 Axum 服务。宿主使用当前网络的 EasyTier 实例和双向 TLS 访问对端。虚拟地址属于客户端内部的网络，不能假设操作系统或浏览器可以直接路由到它。插件可以使用本机进程和回环端口实现协议适配，用户的主要操作留在 Web 界面。
+
+内置 SSH 只在目标端启用插件并授权来源设备后可用。目标端将设备证书指纹、当前系统账号和临时登录公钥写入 SSH 用户证书。每条连接使用独立的 CA 和 SSH 主机密钥。发起端核对由双向 TLS 通道传回的主机公钥，目标端核对本次签发的证书、有效期、账号、CA 以及私钥持有证明。登录凭证有效期 5 分钟，已建立的终端可继续使用。直接撤权会切断当前连接。
 
 ### 代码入口
 
@@ -31,7 +33,7 @@
 | 多网络恢复、成员变化、权限隔离 | [Groups](client/src/groups.rs)、[本机身份与配置](client/src/identity.rs) |
 | 网络连接与转发 | [网络管理](client/src/network.rs)、[进程桥接](client/bridge.mjs)、[EasyTier 适配](src/easytier.js) |
 | 插件接口、注册、授权和会话 | [SDK](client/src/sdk.rs)、[内置插件](client/src/plugins/mod.rs)、[宿主](client/src/main.rs)、[网关](client/src/gateway.rs) |
-| SSH 认证与浏览器终端 | [短期证书](client/src/plugins/ssh.rs)、[终端 WebSocket](client/src/terminal.rs)、[Web 客户端](client/web/Workspace.vue) |
+| SSH 认证与浏览器终端 | [内置 SSH 与 PTY](client/src/plugins/native_ssh.rs)、[系统 OpenSSH CA](client/src/plugins/ssh.rs)、[终端 WebSocket](client/src/terminal.rs)、[Web 客户端](client/web/Workspace.vue) |
 
 ## 当前优先事项和验收方法
 
@@ -56,12 +58,13 @@ Windows 的整套测试程序统一解压到 `artifacts/web-test/ICTP2P`，每�
 
 ### SSH 在浏览器完成登录
 
-Windows 0.3.1 通过 xterm.js、WebSocket 和本机伪终端运行 OpenSSH，支持密码和证书登录。`client/terminal.mjs` 只接收宿主指定的会话，密码由用户在终端提示中输入。CA 插件可以检查已授权账号在默认 sshd 配置中对回环连接生效的信任规则。
+内置 SSH 使用运行目标客户端的账号和权限，Windows 启动 PowerShell，Linux 使用默认 Shell。双方无需安装系统 OpenSSH。系统 OpenSSH 兼容模式通过 `client/terminal.mjs` 运行本机 SSH 客户端，支持密码和证书登录。
 
 | 观察到的现象 | 检查位置及期望行为 |
 | --- | --- |
 | 成员已登记，无法打开服务列表 | 发起端检查选中的网络、对端直连状态和设备身份验证，显示具体失败项 |
-| 已开启 CA，设备页没有 SSH 入口 | 目标端检查 SSH 插件、监听端口和对来源设备的 SSH 授权。CA 只承担签发职责 |
+| 未显示内置 SSH | 确认双方至少为 0.3.3，目标端在当前网络开启内置 SSH 并单独授权来源设备。旧权限不能继承 |
+| 已开启系统 OpenSSH CA，设备页没有系统 OpenSSH 入口 | 目标端检查系统 OpenSSH 插件、监听端口和来源设备的授权。CA 只承担签发职责 |
 | 签发成功，登录被拒绝 | 目标端检查 `sshd` 实际应用的 CA 信任、账号和来源地址。转发到回环地址时，旧 VPN 网段的 `Match Address` 规则可能不匹配 |
 | 普通 SSH 没有 CA | 在浏览器提供支持的登录方式及可理解的认证反馈。仅给出命令时仍属兼容路径 |
 | 已登录后撤销访问 | 终止相关会话、关闭连接、清理临时凭据并拒绝重连。已签出的证书本身在到期前仍有效 |
@@ -83,6 +86,8 @@ Windows 0.3.1 通过 xterm.js、WebSocket 和本机伪终端运行 OpenSSH，支
 | `python desktop/build.py` | Windows 便携包构建 |
 | `python -m zipfile -e artifacts/ICTP2P-Windows-x64.zip artifacts/web-test` | 准备独立测试目录 |
 | `node scripts/invite-lab.mjs artifacts/web-test/ICTP2P/app` | 双客户端入网、授权隔离、重启和移除。默认连接线上服务，设置 `ICTP_REGISTRY` 可切换到本地测试服务 |
+| `node scripts/plugin-lab.mjs --native-ssh` | Windows Chrome 实测内置 SSH 登录、账号、终端尺寸、撤权和拒绝重连 |
+| `node scripts/plugin-lab.mjs /app --native-ssh-headless` | 在无 OpenSSH 的 Linux 容器以普通用户运行。需要 Node、应用目录 `/app` 和其中的 Linux 版 `bin/ictp-client`、`bin/easytier-core`、`bin/easytier-cli`。检查 22 端口、交互终端和撤权 |
 | `node scripts/plugin-lab.mjs artifacts/web-test/ICTP2P/app --ssh` | 双客户端、Docker OpenSSH 测试账号、WebSocket 登录、撤权和下载注册 |
 | `docker build -t ictp-xrdp:lab scripts/xrdp-lab` | 首次准备 Ubuntu 的 xrdp 和 xterm 测试镜像 |
 | `node scripts/plugin-lab.mjs artifacts/web-test/ICTP2P/app --browser --desktop` | 在本机 Chrome 依次验证 SSH CA、密码登录、终端缩放以及远程桌面。通过画布点击登录、输入命令，在容器中检查测试账号创建的随机文件，再撤权 |

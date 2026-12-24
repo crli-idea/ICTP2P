@@ -293,7 +293,7 @@
                 <rect class="class-box" width="348" height="106" rx="8"/>
                 <text class="class-name" x="18" y="29">PluginHost · 本地授权</text>
                 <text class="mesh-copy" x="18" y="56">核验已配对设备、操作和目标账号</text>
-                <text class="mesh-code" x="18" y="84">设备指纹 · 插件权限 · 签证账号</text>
+                <text class="mesh-code" x="18" y="84">设备指纹 · 按账号签发 5 分钟证书</text>
               </g>
               <g transform="translate(38 531)">
                 <rect class="class-box" width="348" height="144" rx="8"/>
@@ -305,7 +305,7 @@
               <g transform="translate(654 531)">
                 <rect class="class-box" width="348" height="144" rx="8"/>
                 <text class="class-name" x="18" y="30">目标插件 · 仅启用所需服务</text>
-                <text class="mesh-copy" x="18" y="61">本地 SSH CA 与 OpenSSH　·　网站</text>
+                <text class="mesh-copy" x="18" y="61">内置 SSH → PTY　·　系统 OpenSSH</text>
                 <text class="mesh-copy" x="18" y="91">已有 RDP 服务　·　系统登录验证</text>
                 <text class="mesh-copy" x="18" y="121">Codex / Claude 进程　·　下载节点</text>
               </g>
@@ -469,7 +469,7 @@
         <dl>
           <div class="row"><dt>服务端管理</dt><dd>Rust + Axum 提供管理页面、登录和入网服务。可修改网络名称，设备详情显示同网成员。<a href="https://et.1663543.xyz/#/h">管理首页</a>提供扫码组网摘要。<a href="https://et.1663543.xyz/#/h/deviceList">设备列表</a>与<a href="https://et.1663543.xyz/#/h/networks">网络列表</a>支持双向查询。最近同步只表明客户端联系过服务器。</dd></div>
           <div class="row"><dt>软件更新</dt><dd>0.3.2 起两端独立从 <a href="https://github.com/crli-idea/ICTP2P/releases/latest">GitHub Releases</a> 获取签名清单和 Windows 安装包。客户端验证签名、文件长度和 SHA-256，更新流量不经过组网服务器。</dd></div>
-          <div class="row"><dt>Web SSH</dt><dd>用户应在浏览器里登录、操作终端并结束会话。Windows 0.3.1 支持密码和 CA 登录。目标端需开启 SSH 插件并授权，插件连接本机 sshd（默认 127.0.0.1:22）。使用 CA 时，系统 sshd 还需要信任签发公钥。</dd></div>
+          <div class="row"><dt>Web SSH</dt><dd>双方升级至 0.3.3 后，目标端在「插件中心」开启「内置 SSH」，再到「访问权限」选中来源设备并授权。发起端点击目标设备的「内置 SSH」，直接使用目标客户端运行账号的终端。双方无需安装系统 OpenSSH 或监听 22 端口。旧 SSH 权限不会自动继承。</dd></div>
           <div class="row"><dt>Web 远程桌面</dt><dd>0.3.1 通过 IronRDP 连接目标设备已有的 RDP 服务（默认 127.0.0.1:3389）。两项都无需在公网放行服务端口。已用 Windows 本机 Chrome 连接 Linux 容器中的 xrdp，点击登录、在图形终端中创建文件，撤权后断开。Windows 作为远程桌面目标仍待验证。</dd></div>
           <div class="row"><dt>应用开发</dt><dd>插件负责自己的 Web 界面、状态和错误提示。宿主负责网络、身份、授权与会话生命周期。<a href="../DEVELOPMENT.md">查看验收场景和代码入口</a></dd></div>
         </dl>
@@ -482,13 +482,13 @@
           <div class="row"><dt>Android 与 macOS</dt><dd>Android 11 x86_64 模拟器内的核心经 QUIC 从 Linux 读取 64 KiB，字节一致。尚无 APK 和安卓真机测速。macOS 已加入 CI，等待运行结果。</dd></div>
           <div class="row"><dt>速度对照</dt><dd>Linux Docker 每档拉取三次 1 MiB，按中位耗时计算，数值依次为普通模式和 QUIC Proxy。未加限速为 156.65 / 175.20 Mbps。每方向 15 ms、限速 20 Mbps 为 3.90 / 15.87 Mbps。每方向 15 ms、丢包 0.5% 为 3.61 / 15.95 Mbps。每方向 40 ms、丢包 1% 为 1.36 / 8.91 Mbps。模拟结果不代表真实公网或端到端写盘速度。</dd></div>
           <div class="row"><dt>直传与中继</dt><dd>Linux 容器使用 EasyTier v2.7.2，无 TUN。A、B 在同一隔离网络通过引导节点发现彼此。直连后停止引导节点，再传输 32 MiB，SHA-256 一致。把两端分到不同网络并关闭自动直连，允许中继时 HTTP 成功，禁止中继时仍能发现对端，HTTP 失败。尚未验证跨公网打洞。</dd></div>
-          <div class="row"><dt>SSH CA</dt><dd>两套 Windows 客户端交换设备名片并验证证书。目标端为 tester 签发 5 分钟 SSH 证书，通过 WebSocket 终端登录隔离的 Linux 容器。申请其他账号会被拒绝。<a href="../scripts/plugin-lab.mjs">集成测试</a></dd></div>
+          <div class="row"><dt>内置 SSH</dt><dd>同机 Windows Chrome 连接 Windows 客户端和 Ubuntu 容器，验证实际账号、命令回显和撤权断开。两个 Linux 客户端也通过了无 OpenSSH、无 22 端口监听的终端测试。尚未验证异地公网终端。<a href="../scripts/plugin-lab.mjs">集成测试</a></dd></div>
           <div class="row"><dt>本机复现</dt><dd>使用 Docker 的 Linux x86_64 容器、Python 3 和 curl，在项目根目录运行 <code>npm.cmd run test:easytier</code>。首次运行下载并核验官方压缩包。<a href="../scripts/easytier-lab.py">实验脚本</a> · <a href="https://easytier.cn/guide/network/host-public-server.html">共享节点配置</a></dd></div>
         </dl>
         <h3>客户端实现</h3>
         <dl>
           <div class="row"><dt>插件宿主</dt><dd>Rust 宿主管理设备配对、权限和连接。Vue 通过本机 Axum API 和 WebSocket 访问宿主。<a href="../plugins/README.md">插件目录</a>中的版本和权限声明随客户端构建，暂不支持在线安装。网络适配和下载引擎通过本机进程管道调用。</dd></div>
-          <div class="row"><dt>访问对端</dt><dd>设备通过双向 TLS 验证已交换的证书。目标端逐项授权。SSH CA 只为获准账号签发短期证书，OpenSSH 需事先信任目标端 CA。网页通过本机端口打开。桌面调用现有 RDP 服务，尚无独立屏幕采集和键鼠控制。</dd></div>
+          <div class="row"><dt>访问对端</dt><dd>双向 TLS 核验设备证书，目标端按网络、设备和插件授权。内置 SSH 的 CA 只在目标端内存中为本次连接签发证书。5 分钟是登录时限，撤权会断开已登录的终端。系统 OpenSSH 兼容模式另需 sshd，使用系统证书登录时需配置 CA 信任。桌面依赖已有的 RDP 服务。</dd></div>
           <div class="row"><dt>Agent 与下载</dt><dd>Agent 插件只统计 Codex 和 Claude 进程。会话管理和 A2A 尚未实现。下载插件独立使用下载令牌，复用原有调度与测速引擎。</dd></div>
         </dl>
       </div>

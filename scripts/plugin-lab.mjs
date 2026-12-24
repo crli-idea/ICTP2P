@@ -2,7 +2,7 @@ import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { resolve, join } from "node:path";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir, networkInterfaces } from "node:os";
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
@@ -24,6 +24,18 @@ const host =
         /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address),
     )?.address || "127.0.0.1";
 const children = [];
+const linuxNative = process.argv.includes("--native-ssh-headless");
+async function noSystemSSH() {
+  assert.equal(process.platform, "linux");
+  assert.notEqual(process.getuid(), 0);
+  for (const bin of ["ssh", "sshd", "ssh-keygen"]) {
+    assert.throws(() => execFileSync("sh", ["-c", `command -v ${bin}`]));
+  }
+  for (const file of ["/proc/net/tcp", "/proc/net/tcp6"]) {
+    const sockets = await readFile(file, "utf8");
+    assert.doesNotMatch(sockets, /^\s*\d+:\s+\S+:0016\s+\S+\s+0A\b/m);
+  }
+}
 const docker = (args, input) =>
   execFileSync("docker", args, {
     input,
@@ -68,7 +80,7 @@ async function device(i) {
   };
   child.call = call;
   call.panel = url.href;
-  call.terminal = async (session) => {
+  call.terminal = async (session, native) => {
     const ws = new WebSocket(url.origin.replace("http:", "ws:") + "/terminal", {
       headers: { Origin: url.origin },
     });
@@ -87,7 +99,20 @@ async function device(i) {
       ]);
       ws.send(JSON.stringify({ token: url.hash.slice(1), session }));
       ws.send("id -un\n");
-      await waitFor(() => /[\r\n]tester[\r\n]/.test(output));
+      await waitFor(() =>
+        output.split(/[\r\n]+/).includes(native?.account || "tester"),
+      );
+      if (native) {
+        await noSystemSSH();
+        ws.send("stty size\n");
+        await waitFor(() => /[\r\n]24 86[\r\n]/.test(output));
+        ws.send(Uint8Array.of(0, 95, 0, 31));
+        ws.send("stty size\n");
+        await waitFor(() => /[\r\n]31 95[\r\n]/.test(output));
+        await native.revoke();
+        await waitFor(() => ws.readyState === WebSocket.CLOSED);
+        console.log("PASS Linux without OpenSSH or port 22, id -un, PTY resize and live revocation");
+      }
     } catch (e) {
       throw Error(e.message + " " + output.slice(-260));
     } finally {
@@ -138,6 +163,7 @@ const page = createServer((req, res) => res.end("plugin test"));
 page.listen(0, "127.0.0.1");
 await once(page, "listening");
 try {
+  if (linuxNative) await noSystemSSH();
   const a = await device(1),
     b = await device(2);
   await waitFor(async () =>
@@ -166,7 +192,7 @@ try {
   await b("grant", { id: A.id, grants: {} });
   await assert.rejects(open("agent"));
   console.log("Independent stop and revocation passed");
-  if (process.argv.includes("--native-ssh")) {
+  if (process.argv.includes("--native-ssh") || linuxNative) {
     const plugin = "native-ssh";
     assert.ok(B.account);
     await b("enable", { plugin });
@@ -181,14 +207,19 @@ try {
     await assert.rejects(
       a("open", { id: B.id, plugin, account: "other-" + B.account }),
     );
-    const { verifyNativeSSH } = await import("./web-sessions.mjs");
-    await verifyNativeSSH(a.panel, B.account, async () => {
+    const revoke = async () => {
       const session = (await a("state")).sessions.find(
         (s) => s.plugin === plugin,
       );
       assert.ok(session?.attached && !session.port && !session.key);
       await b("grant", { id: A.id, grants: {} });
-    });
+    };
+    if (linuxNative) {
+      await a.terminal((await open(plugin)).session, { account: B.account, revoke });
+    } else {
+      const { verifyNativeSSH } = await import("./web-sessions.mjs");
+      await verifyNativeSSH(a.panel, B.account, revoke);
+    }
     await assert.rejects(open(plugin));
     await b("disable", { plugin });
     console.log(

@@ -78,7 +78,14 @@ try {
   await b("sync");
   assert.ok((await b("invite", { network: x })).link);
   await a("enable", { group: x, plugin: "agent" });
-  await a("grant", { group: x, id: B, grants: { agent: "allow" } });
+  const owner = (await a("state", { group: x })).self;
+  assert.ok(owner.account);
+  await a("enable", { group: x, plugin: "native-ssh" });
+  await a("grant", {
+    group: x,
+    id: B,
+    grants: { agent: "allow", "native-ssh": owner.account },
+  });
   y = (await a("create", { label: "实验室 B" })).network;
   await joinGroup(y);
   const second = await a("state", { group: y });
@@ -94,6 +101,12 @@ try {
   for (let i = 0; i < 20; i++) {
     const s = await b("state", { group: x });
     if (s.network.peers.some((p) => p.direct)) {
+      const { services } = await b("open", {
+        group: x,
+        id: owner.id,
+        plugin: "list",
+      });
+      assert.equal(services["native-ssh"], owner.account);
       assert.ok(
         (
           await b("open", {
@@ -123,6 +136,7 @@ try {
   const resumed = await a("state", { group: x });
   assert.ok(resumed.plugins.find((p) => p.id === "agent").active);
   assert.equal(resumed.peers[B].grants.agent, "allow");
+  assert.equal(resumed.peers[B].grants["native-ssh"], owner.account);
   assert.equal((await a("state", { group: y })).network, null);
   await a("resume", { group: y });
   await a("remove", { network: x, target: B });
@@ -131,7 +145,7 @@ try {
   await joinGroup(x);
   assert.deepEqual((await a("state", { group: x })).peers[B].grants, {});
   console.log(
-    "PASS restart, pause, resume, removal, key rotation, fresh authorization",
+    "PASS restart, pause, resume, removal, key rotation, no inherited SSH grant on rejoin",
   );
 } finally {
   for (const network of [x, y].filter(Boolean))

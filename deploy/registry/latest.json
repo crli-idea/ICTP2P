@@ -1,4 +1,4 @@
 {
-  "manifest": "{\"version\":\"0.3.2\",\"sha256\":\"7c7286627445477b7df98758100cf0ca17a11ba5a023571f9adc67e05cfae49e\",\"size\":55991894,\"notes\":\"Windows 客户端改从 GitHub Releases 检查并下载更新，更新窗口显示来源。客户端验证发布签名、文件长度及 SHA-256。组网服务地址与软件更新相互独立。\"}",
-  "signature": "pyV41LSUTL3fmIe4w1rDjBIQy2i-LJHVN-onrIt6-oF72543pkSQMQGu0N-DOSAVZyowpfVMKu2Ou67OxJUxDQ"
+  "manifest": "{\"version\":\"0.3.3\",\"sha256\":\"9e285b8d8ffb04bd0a8ede6619eaa54f8d1ee87ad44498d8c8a0dea76554b6ef\",\"size\":56918127,\"notes\":\"新增内置 SSH。双方升级到 0.3.3 后无需系统 OpenSSH 或 22 端口。目标端在插件中心开启内置 SSH，并在访问权限中按设备授权。每次连接自动签发短期 SSH 证书，直接使用目标客户端运行账号的终端。支持窗口调整和撤权断开。\"}",
+  "signature": "GPb5YO0bDOOextUPQqtr22kzhaZZeghnZLw1e1SZjUS2ARPIRGYuKR9NwJDVSZPM_NJ51d0y0AdFVdZlB2UPAQ"
 }
