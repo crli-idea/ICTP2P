@@ -1,0 +1,872 @@
+<script setup lang="ts">
+import { ref, computed, onMounted, onUnmounted, nextTick } from "vue";
+import {
+  Laptop,
+  Monitor,
+  Network,
+  Blocks,
+  ShieldCheck,
+  Cable,
+  Server,
+  Copy,
+  ChevronRight,
+  Plus,
+  ArrowUpRight,
+  TerminalSquare,
+  Globe,
+  KeyRound,
+  Bot,
+  Download,
+  Power,
+  RefreshCw,
+  X,
+  Check,
+  ArrowRight,
+  Radio,
+  Menu,
+  Link2,
+  Unplug,
+  Activity,
+} from "lucide-vue-next";
+import { Terminal } from "@xterm/xterm";
+import "@xterm/xterm/css/xterm.css";
+const token = location.hash.slice(1) || sessionStorage.getItem("panel") || "";
+if (token) sessionStorage.setItem("panel", token);
+history.replaceState(null, "", "/");
+const state = ref<any>(),
+  tab = ref("device"),
+  device = ref(""),
+  dialog = ref(""),
+  busy = ref(false),
+  notice = ref(""),
+  error = ref(""),
+  drawer = ref(false),
+  exited = ref(false);
+const network = ref<any>({}),
+  code = ref(""),
+  grants = ref<any>({}),
+  remote = ref<any>({}),
+  httpPort = ref(8080),
+  username = ref(""),
+  useCA = ref(false),
+  agents = ref<any>({}),
+  terminal = ref<HTMLElement>();
+const job = ref({
+  role: "coordinator",
+  up: 100,
+  down: 300,
+  allow: true,
+  coordinator: "http://10.203.0.1:8787",
+  token: "",
+});
+const pages = [
+  ["device", "我的设备", Laptop],
+  ["network", "虚拟网络", Network],
+  ["plugins", "插件中心", Blocks],
+  ["permissions", "访问权限", ShieldCheck],
+  ["sessions", "当前连接", Cable],
+] as const;
+const icons: any = {
+  ssh: TerminalSquare,
+  http: Globe,
+  rdp: Monitor,
+  ca: KeyRound,
+  agent: Bot,
+  download: Download,
+};
+const desc: any = {
+  ssh: "通过 OpenSSH 登录终端",
+  http: "在浏览器打开指定网站",
+  rdp: "使用系统远程桌面连接",
+  ca: "为指定账号签发短期证书",
+  agent: "查看 Codex 和 Claude 进程",
+  download: "协作下载或汇聚文件",
+};
+const labels: any = {
+  ssh: "SSH 终端",
+  rdp: "远程桌面",
+  http: "HTTP 网页",
+  agent: "Agent 状态",
+  ca: "SSH CA",
+  download: "分布式下载",
+};
+const peer = computed(() => state.value?.peers[device.value]),
+  net = computed(() => state.value?.network);
+const link = (p: any) => net.value?.peers.find((item: any) => item.ip === p.ip);
+const online = computed(() =>
+  peer.value ? link(peer.value)?.direct : !!net.value,
+);
+const plugins = computed<any[]>(() => [
+  ...(state.value?.plugins || []),
+  {
+    ...state.value?.downloadManifest,
+    id: "download",
+    name: "分布式下载",
+    active: state.value?.download,
+  },
+]);
+const visible = computed(() =>
+  peer.value
+    ? plugins.value.filter((p) => p.id in remote.value && p.id !== "ca")
+    : plugins.value,
+);
+let timer: number,
+  toastTimer: number,
+  seq = 0,
+  term: Terminal | undefined,
+  socket: WebSocket | undefined;
+async function api(name: string, d: any = {}) {
+  const r = await fetch("/api/" + name, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(d),
+  });
+  if (r.status === 403) throw Error("请从系统托盘重新打开控制台。");
+  const data = await r.json();
+  if (!r.ok) throw Error(data.error || "操作失败");
+  return data;
+}
+async function refresh() {
+  const id = ++seq;
+  try {
+    const s = await api("state");
+    if (seq === id) state.value = s;
+  } catch (e: any) {
+    if (!exited.value) error.value = e.message;
+  }
+}
+function tell(s: string) {
+  notice.value = s;
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => (notice.value = ""), 3500);
+}
+async function copy(s: string) {
+  try {
+    await navigator.clipboard.writeText(s);
+    tell("已复制到剪贴板");
+  } catch {
+    error.value = "复制失败，请手动选择。";
+  }
+}
+function close() {
+  socket?.close();
+  socket = undefined;
+  term?.dispose();
+  term = undefined;
+  dialog.value = "";
+  error.value = "";
+  network.value.secret = "";
+  job.value.token = "";
+  code.value = "";
+}
+function show(name: string) {
+  error.value = "";
+  dialog.value = name;
+}
+async function run(fn: () => Promise<void>) {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
+  try {
+    await fn();
+  } catch (e: any) {
+    error.value = e.message;
+  } finally {
+    busy.value = false;
+  }
+}
+function act(op: string, d: any = {}, msg = "") {
+  return run(async () => {
+    await api(op, d);
+    close();
+    if (op === "quit") {
+      exited.value = true;
+      clearInterval(timer);
+      return;
+    }
+    await refresh();
+    if (msg) tell(msg);
+  });
+}
+function connect() {
+  network.value = { ...state.value.settings, secret: "" };
+  show("连接虚拟网络");
+}
+function generate() {
+  network.value.secret = Array.from(
+    crypto.getRandomValues(new Uint8Array(32)),
+    (b) => b.toString(16).padStart(2, "0"),
+  ).join("");
+  copy(network.value.secret);
+}
+function disconnect() {
+  if (confirm("断开后，本机共享、当前连接和下载任务都会停止。继续吗？"))
+    act("disconnect");
+}
+function navigate(name: string, id = "") {
+  if (busy.value) return;
+  drawer.value = false;
+  tab.value = name;
+  device.value = id;
+  remote.value = {};
+  error.value = "";
+  if (id && name === "device" && online.value)
+    run(async () => {
+      remote.value = (await api("open", { id, plugin: "list" })).services;
+    });
+}
+function grant(id: string) {
+  device.value = id;
+  grants.value = { ...state.value.peers[id].grants };
+  show("设备授权");
+}
+function toggleGrant(id: string, enabled: boolean) {
+  if (enabled) grants.value[id] = id === "ca" ? "" : "allow";
+  else {
+    delete grants.value[id];
+    if (id === "ssh") delete grants.value.ca;
+  }
+}
+const selected = ref<any>(),
+  result = ref<any>();
+function configure(p: any) {
+  selected.value = p;
+  httpPort.value = p.active?.port ?? (p.id === "ssh" ? 22 : 8080);
+  show(p.name);
+}
+function remoteAction(id: string) {
+  if (id === "ssh") {
+    username.value = remote.value.ca || "";
+    useCA.value = !!remote.value.ca;
+    show("登录远程设备");
+    return;
+  }
+  openService(id);
+}
+function openService(plugin: string) {
+  run(async () => {
+    const s = await api("open", {
+      id: device.value,
+      plugin,
+      account: username.value,
+      certificate: useCA.value,
+    });
+    await refresh();
+    if (plugin === "agent") {
+      agents.value = s.agents;
+      show("Agent 进程");
+      return;
+    }
+    present(s);
+  });
+}
+async function present(s: any) {
+  result.value = s;
+  if (s.plugin === "ssh" && s.key) {
+    show("浏览器终端");
+    await nextTick();
+    term = new Terminal({
+      fontSize: 14,
+      cols: 86,
+      rows: 24,
+      cursorBlink: true,
+      theme: { background: "#10272d" },
+    });
+    term.open(terminal.value!);
+    const ws = new WebSocket("ws://" + location.host + "/terminal");
+    socket = ws;
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => ws.send(JSON.stringify({ token, session: s.session }));
+    ws.onmessage = (e) =>
+      term?.write(typeof e.data === "string" ? e.data : new Uint8Array(e.data));
+    ws.onclose = () => {
+      if (socket === ws) term?.writeln("\r\n连接已结束");
+    };
+    term.onData((data) => {
+      if (ws.readyState === 1) ws.send(data);
+    });
+    term.focus();
+  } else show("连接已建立");
+}
+const command = computed(() =>
+  result.value?.plugin === "rdp"
+    ? `mstsc /v:127.0.0.1:${result.value.port}`
+    : `ssh -o HostKeyAlias=ictp-${result.value?.id} -p ${result.value?.port} ${result.value?.account}@127.0.0.1`,
+);
+onMounted(() => {
+  refresh();
+  timer = window.setInterval(() => {
+    if (!document.hidden && !busy.value && !exited.value) refresh();
+  }, 5000);
+});
+onUnmounted(() => {
+  close();
+  clearInterval(timer);
+});
+</script>
+<template>
+  <div v-if="exited" class="empty">已退出 ICTP2P，可以关闭此标签页。</div>
+  <div v-else-if="!state" class="empty">{{ error || "正在连接本机服务…" }}</div>
+  <div v-else class="layout" @keydown.esc="close">
+    <aside :class="{ expanded: drawer }">
+      <div class="brand">
+        <svg viewBox="0 0 36 36">
+          <path
+            d="M5 18 18 5 31 18 18 31Z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="3"
+          />
+          <circle
+            v-for="[x, y] in [
+              [5, 18],
+              [18, 5],
+              [31, 18],
+              [18, 31],
+            ]"
+            :cx="x"
+            :cy="y"
+            r="5"
+          /></svg
+        >ICTP2P
+      </div>
+      <nav>
+        <button
+          v-for="[key, text, icon] in pages"
+          :class="{ current: tab === key && !peer }"
+          @click="navigate(key)"
+        >
+          <component :is="icon" />{{ text
+          }}<small v-if="key === 'sessions'">{{ state.sessions.length }}</small>
+        </button>
+      </nav>
+      <div class="section">
+        已配对设备<button title="配对设备" @click="show('配对设备')">
+          <Plus />
+        </button>
+      </div>
+      <nav class="devices">
+        <button
+          v-for="(p, id) in state.peers"
+          :class="{ current: peer === p }"
+          @click="navigate('device', String(id))"
+        >
+          <Monitor /><span>{{ p.name }}</span
+          ><i :class="{ on: link(p)?.direct }"></i>
+        </button>
+      </nav>
+      <p v-if="!Object.keys(state.peers).length" class="hint">
+        配对后，设备会显示在这里。
+      </p>
+      <div class="bottom">
+        <a
+          href="https://et.1663543.xyz/"
+          target="_blank"
+          rel="noopener noreferrer"
+          ><Server />EasyTier 管理<ArrowUpRight /></a
+        ><button @click="show('退出客户端')"><Power />退出客户端</button>
+      </div>
+    </aside>
+    <main>
+      <header>
+        <button class="mobile" @click="drawer = !drawer"><Menu /></button
+        ><strong>{{ pages.find((p) => p[0] === tab)?.[1] }}</strong
+        ><span class="crumb" v-if="peer"><ChevronRight />{{ peer.name }}</span>
+        <div class="grow"></div>
+        <button
+          class="subtle"
+          title="刷新"
+          @click="refresh().then(() => navigate(tab, device))"
+        >
+          <RefreshCw /></button
+        ><button @click="show('配对设备')"><Plus />配对设备</button>
+      </header>
+      <div class="body">
+        <p class="error" v-if="error && !dialog">{{ error }}</p>
+        <template v-if="tab === 'device' || tab === 'network'">
+          <section class="hero">
+            <svg viewBox="0 0 420 226" class="mesh" aria-hidden="true">
+              <g fill="none" stroke="currentColor">
+                <circle
+                  v-for="r in [46, 85, 124, 163, 202]"
+                  cx="240"
+                  cy="116"
+                  :r="r"
+                  opacity=".24"
+                />
+                <path
+                  d="M0 148 91 78 240 116 344 59 427 85 M91 78 145 -9 240 116 182 242 M240 116 354 178 427 85 M344 59 354 178 271 237"
+                  opacity=".52"
+                />
+                <path
+                  d="M91 78 240 116 344 59"
+                  stroke-width="2"
+                  stroke-dasharray="5 6"
+                />
+              </g>
+              <circle
+                v-for="[x, y] in [
+                  [91, 78],
+                  [344, 59],
+                  [354, 178],
+                ]"
+                :cx="x"
+                :cy="y"
+                r="5"
+                fill="currentColor"
+              />
+              <circle
+                cx="240"
+                cy="116"
+                r="30"
+                fill="#235953"
+                stroke="currentColor"
+              />
+              <path
+                d="M226 107h28v17h-28z M234 129h12m-6 0v-5"
+                stroke="white"
+                stroke-width="2"
+                fill="none"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <div>
+              <span class="eyebrow"
+                ><i :class="{ on: online }"></i
+                >{{
+                  peer
+                    ? online
+                      ? "P2P 直连"
+                      : "未直连"
+                    : net
+                      ? "EasyTier 已启动"
+                      : "网络未连接"
+                }}</span
+              >
+              <h1>{{ peer?.name || state.self.name }}</h1>
+              <p v-if="peer">{{ peer.ip }} · {{ link(peer)?.ms ?? "—" }} ms</p>
+              <p v-else>
+                {{ state.self.os === "windows" ? "Windows" : state.self.os }} ·
+                本机　{{ net ? net.ip : "尚未加入虚拟网络" }}
+              </p>
+              <div class="buttons" v-if="!peer">
+                <button v-if="!net" class="bright" @click="connect">
+                  <Link2 />连接网络</button
+                ><button v-else @click="disconnect"><Unplug />断开网络</button
+                ><button
+                  v-if="net"
+                  class="bright"
+                  @click="copy(state.self.code)"
+                >
+                  <Copy />复制设备名片
+                </button>
+              </div>
+              <div v-else class="buttons">
+                <button @click="grant(device)"><ShieldCheck />访问权限</button
+                ><button
+                  v-if="online"
+                  class="bright"
+                  @click="navigate('device', device)"
+                >
+                  重新查询
+                </button>
+              </div>
+            </div>
+          </section>
+          <div class="stats" v-if="!peer">
+            <div>
+              <Radio />引导节点<strong>{{
+                net?.seedOnline ? "已连接" : net ? "连接中" : "未连接"
+              }}</strong>
+            </div>
+            <div>
+              <Network />直连设备<strong
+                >{{
+                  net?.peers.filter((p: any) => p.direct).length || 0
+                }}
+                台</strong
+              >
+            </div>
+            <div>
+              <Activity />QUIC Proxy<strong>{{
+                net ? (net.quic ? "已开启" : "已关闭") : "—"
+              }}</strong>
+            </div>
+          </div>
+        </template>
+        <template v-if="tab === 'device' || tab === 'plugins'">
+          <div class="heading">
+            <h2>
+              {{
+                peer
+                  ? "对方允许的操作"
+                  : tab === "plugins"
+                    ? "插件中心"
+                    : "本机插件"
+              }}
+            </h2>
+            <span>{{
+              peer
+                ? "由对方授权"
+                : `${plugins.filter((p) => p.active).length} / ${plugins.length} 已开启`
+            }}</span>
+          </div>
+          <div class="cards">
+            <button
+              v-for="p in visible"
+              :class="['tile', p.id]"
+              @click="peer ? remoteAction(p.id) : configure(p)"
+            >
+              <div>
+                <em><component :is="icons[p.id]" /></em
+                ><small :class="{ ok: peer || p.active }">{{
+                  peer ? "可连接" : p.active ? "已开启" : "未开启"
+                }}</small>
+              </div>
+              <strong>{{ p.name }}</strong>
+              <p>{{ desc[p.id] }}</p>
+              <small v-if="tab === 'plugins'" class="version"
+                >v{{ p.version }} ? {{ p.permission }}</small
+              ><ChevronRight class="go" />
+            </button>
+          </div>
+          <div v-if="peer && !visible.length" class="empty">
+            {{
+              busy
+                ? "正在查询对端授权…"
+                : online
+                  ? "对端没有开放服务，请在目标设备上开启插件并授权。"
+                  : "请确认两台设备已加入同一网络。"
+            }}
+          </div>
+          <p class="tip" v-if="!peer">
+            {{
+              net
+                ? "按需开启共享，并在访问权限里选择允许使用的设备。下载使用独立令牌。"
+                : "先连接网络，再开启需要的插件。只访问其他设备时，无需开启本机共享。"
+            }}
+          </p>
+        </template>
+        <template v-if="tab === 'network'"
+          ><div class="heading"><h2>网络中的设备</h2></div>
+          <div v-for="p in net?.peers" class="line">
+            <Monitor /><strong>{{ p.name || p.ip }}</strong
+            ><code>{{ p.ip }}</code
+            ><span>{{ p.direct ? `直连 · ${p.ms} ms` : "等待直连" }}</span>
+          </div>
+          <p v-if="!net?.peers.length" class="empty">暂未发现其他设备。</p>
+          <p class="tip">引导地址　{{ state.settings.seed }}</p></template
+        >
+        <template v-if="tab === 'permissions'"
+          ><div class="heading"><h2>谁可以访问本机</h2></div>
+          <div class="line" v-for="(p, id) in state.peers">
+            <Monitor /><strong>{{ p.name }}</strong
+            ><span>{{
+              Object.keys(p.grants)
+                .map((k) => labels[k])
+                .join("、") || "无权限"
+            }}</span
+            ><button @click="grant(String(id))">编辑授权</button>
+          </div>
+          <p v-if="!Object.keys(state.peers).length" class="empty">
+            还没有配对设备。双方交换设备名片后，可以分别设置权限。
+          </p></template
+        >
+        <template v-if="tab === 'sessions'"
+          ><div class="heading"><h2>本机打开的连接</h2></div>
+          <div v-for="s in state.sessions" class="line">
+            <component :is="icons[s.plugin]" /><strong
+              >{{ state.peers[s.id]?.name }} · {{ labels[s.plugin] }}</strong
+            ><code>127.0.0.1:{{ s.port }}</code
+            ><button @click="present(s)">打开</button
+            ><button @click="act('close', { session: s.session })">断开</button>
+          </div>
+          <p v-if="!state.sessions.length" class="empty">
+            没有正在使用的远程连接。
+          </p></template
+        >
+      </div>
+    </main>
+    <div v-if="dialog" class="overlay" @click.self="!busy && close()">
+      <section
+        role="dialog"
+        aria-modal="true"
+        :class="{ terminal: dialog === '浏览器终端' }"
+      >
+        <div class="heading">
+          <h2>{{ dialog }}</h2>
+          <button
+            aria-label="关闭"
+            class="subtle"
+            :disabled="busy"
+            @click="close"
+          >
+            <X />
+          </button>
+        </div>
+        <template v-if="dialog === '连接虚拟网络'">
+          <label>本机虚拟 IP<input v-model.trim="network.ip" /></label>
+          <p>使用 10.203.0.1 至 10.203.0.253，每台设备选不同地址。</p>
+          <label
+            >组网密钥<input
+              type="password"
+              v-model="network.secret"
+              placeholder="同一网络使用相同密钥，至少 24 位"
+          /></label>
+          <button class="text" @click="generate">
+            <Copy />生成并复制新密钥
+          </button>
+          <details>
+            <summary>高级网络设置</summary>
+            <label>引导地址<input v-model.trim="network.seed" /></label>
+            <div class="inline">
+              <label
+                >UDP 端口<input
+                  type="number"
+                  v-model.number="network.udp" /></label
+              ><label
+                >插件入口<input
+                  type="number"
+                  v-model.number="network.pluginPort" /></label
+              ><label
+                >下载端口<input type="number" v-model.number="network.port"
+              /></label>
+            </div>
+            <label class="check"
+              ><input type="checkbox" v-model="network.quic" />启用 QUIC
+              Proxy</label
+            >
+          </details>
+          <button
+            class="primary"
+            @click="act('connect', network, '网络已启动')"
+          >
+            连接网络<ArrowRight />
+          </button>
+        </template>
+        <template v-else-if="dialog === '配对设备'"
+          ><p>
+            两端分别复制本机名片，发送给对方并互相导入。请核对指纹。配对不会自动授予访问权限。
+          </p>
+          <label
+            >我的设备指纹<code>{{ state.self.id }}</code></label
+          ><button @click="copy(state.self.code)"><Copy />复制本机名片</button
+          ><label
+            >对方的设备名片<textarea
+              rows="3"
+              v-model.trim="code"
+              placeholder="ictp1.…"
+            ></textarea></label
+          ><button
+            class="primary"
+            @click="
+              act('pair', { code }, '设备名片已保存，请在访问权限中核对指纹。')
+            "
+          >
+            导入名片
+          </button></template
+        >
+        <template v-else-if="dialog === '设备授权'"
+          ><strong>{{ peer.name }} · {{ peer.ip }}</strong
+          ><code>{{ device }}</code>
+          <p>选择允许它在本机使用的服务。共享插件也需要开启。</p>
+          <div v-for="p in state.plugins">
+            <label class="check"
+              ><input
+                type="checkbox"
+                :checked="p.id in grants"
+                @change="
+                  toggleGrant(p.id, ($event.target as HTMLInputElement).checked)
+                "
+              />{{ p.name }} · {{ p.action }}</label
+            ><label v-if="p.id === 'ca' && 'ca' in grants"
+              >允许签证的本机账号<input v-model.trim="grants.ca"
+            /></label>
+          </div>
+          <p>登录仍由系统验证。账号限制仅适用于本机 CA 签发的证书。</p>
+          <button
+            class="primary"
+            @click="act('grant', { id: device, grants }, '已更新授权')"
+          >
+            保存授权</button
+          ><button class="danger" @click="act('forget', { id: device })">
+            移除配对
+          </button></template
+        >
+        <template v-else-if="dialog === '分布式下载'">
+          <template v-if="state.download"
+            ><strong>{{
+              state.download.role === "coordinator"
+                ? "汇聚机"
+                : state.download.registered
+                  ? "协作中"
+                  : "等待汇聚机"
+            }}</strong
+            ><code>{{ state.download.address }}</code
+            ><template v-if="state.download.role === 'coordinator'"
+              ><button
+                @click="run(async () => copy((await api('token')).token))"
+              >
+                复制下载令牌</button
+              ><a
+                :href="state.download.local"
+                target="_blank"
+                rel="noopener noreferrer"
+                >打开下载面板 ↗</a
+              ></template
+            ><button class="danger" @click="act('stop')">
+              停止下载插件
+            </button></template
+          >
+          <template v-else
+            ><label
+              >本机角色<select v-model="job.role">
+                <option value="coordinator">汇聚机 · 管理任务和接收文件</option>
+                <option value="agent">协作节点 · 下载并转发文件块</option>
+              </select></label
+            >
+            <template v-if="job.role === 'agent'"
+              ><label>汇聚机地址<input v-model.trim="job.coordinator" /></label
+              ><label
+                >下载令牌<input type="password" v-model="job.token" /></label
+            ></template>
+            <div class="inline">
+              <label
+                >上传 Mbps<input type="number" v-model.number="job.up" /></label
+              ><label
+                >下载 Mbps<input type="number" v-model.number="job.down"
+              /></label>
+            </div>
+            <label class="check"
+              ><input
+                type="checkbox"
+                v-model="job.allow"
+              />允许从源站下载</label
+            >
+            <p>下载插件使用独立的下载令牌，持有者可以操作下载任务。</p>
+            <button
+              :disabled="!net"
+              class="primary"
+              @click="act('download', job, '下载插件已启动')"
+            >
+              {{ net ? "启动下载插件" : "请先连接网络" }}
+            </button></template
+          >
+        </template>
+        <template v-else-if="dialog === '登录远程设备'"
+          ><label>系统账号<input v-model.trim="username" /></label
+          ><label v-if="remote.ca" class="check"
+            ><input type="checkbox" v-model="useCA" />申请 5
+            分钟证书并打开浏览器终端</label
+          >
+          <p v-else>对端未授权 SSH CA，将提供本机 OpenSSH 连接命令。</p>
+          <button class="primary" @click="openService('ssh')">
+            连接
+          </button></template
+        >
+        <template v-else-if="dialog === '浏览器终端'"
+          ><div ref="terminal" class="terminalBox"></div>
+          <button @click="act('close', { session: result.session })">
+            结束连接
+          </button></template
+        >
+        <template v-else-if="dialog === '连接已建立'"
+          ><a
+            v-if="result.plugin === 'http'"
+            :href="`http://127.0.0.1:${result.port}/`"
+            target="_blank"
+            rel="noopener noreferrer"
+            >在新标签页打开网页 ↗</a
+          ><template v-else
+            ><p>在本机终端运行</p>
+            <code>{{ command }}</code
+            ><button @click="copy(command)">复制命令</button></template
+          ><button @click="act('close', { session: result.session })">
+            结束连接
+          </button></template
+        >
+        <template v-else-if="dialog === 'Agent 进程'"
+          ><div class="line" v-for="(n, key) in agents">
+            <Bot />{{ key }}<strong>{{ n }} 个进程</strong>
+          </div>
+          <p>仅统计同名进程，不读取会话内容。</p></template
+        >
+        <template v-else-if="dialog === '退出客户端'"
+          ><p>这将停止本次连接、共享和下载。</p>
+          <button class="danger" @click="act('quit')">
+            确认退出
+          </button></template
+        >
+        <template v-else-if="selected">
+          <p>
+            {{
+              (
+                {
+                  ssh: "将获准设备连接到本机 OpenSSH 服务（22）。",
+                  rdp: "需要已有的 RDP 服务（3389），系统负责验证登录账号。",
+                  ca: "仅允许已配对且获授权的设备申请指定账号的证书。请在本机 sshd 配置中信任此 CA 公钥后使用。",
+                  http: "仅共享指定的本机 HTTP 服务。请确认该页面适合分享给获准设备。",
+                  agent: "允许获准设备查看 Codex 和 Claude 的同名进程数量。",
+                } as any
+              )[selected.id]
+            }}
+          </p>
+          <label v-if="['http', 'ssh'].includes(selected.id)"
+            >本机 {{ selected.id.toUpperCase() }} 端口<input
+              v-model.number="httpPort"
+              type="number"
+              :disabled="!!selected.active"
+          /></label>
+          <button
+            v-if="selected.id === 'agent'"
+            @click="
+              run(async () => {
+                agents = await api('agents');
+                show('Agent 进程');
+              })
+            "
+          >
+            查看本机进程
+          </button>
+          <template v-if="selected.active"
+            ><template v-if="selected.active.publicKey"
+              ><code>{{ selected.active.publicKey }}</code
+              ><button @click="copy(selected.active.publicKey)">
+                复制 CA 公钥
+              </button></template
+            >
+            <p v-if="selected.active.port">
+              正在共享 127.0.0.1:{{ selected.active.port }}
+            </p>
+            <button
+              class="danger"
+              @click="act('disable', { plugin: selected.id })"
+            >
+              停止共享
+            </button></template
+          >
+          <button
+            v-else
+            class="primary"
+            :disabled="!net"
+            @click="
+              act(
+                'enable',
+                { plugin: selected.id, port: httpPort },
+                '已开启，请在访问权限中指定设备',
+              )
+            "
+          >
+            {{ net ? "开启本机共享" : "请先连接网络" }}
+          </button>
+        </template>
+        <div v-if="error" class="error">{{ error }}</div>
+        <p v-if="busy">正在处理…</p>
+      </section>
+    </div>
+    <div v-if="notice" class="toast"><Check />{{ notice }}</div>
+  </div>
+</template>

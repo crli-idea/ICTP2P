@@ -1,0 +1,255 @@
+import { spawn, execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { createInterface } from "node:readline";
+import { resolve, join } from "node:path";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir, networkInterfaces } from "node:os";
+import { createServer } from "node:http";
+import { randomBytes } from "node:crypto";
+import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
+const cwd = resolve(process.argv[2] || "artifacts/plugin-lab/app");
+const dir = await mkdtemp(join(tmpdir(), "ictp-plugin-"));
+const secret = randomBytes(32).toString("hex");
+const host =
+  Object.values(networkInterfaces())
+    .flat()
+    .find(
+      (a) =>
+        a.family === "IPv4" &&
+        !a.internal &&
+        /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address),
+    )?.address || "127.0.0.1";
+const children = [];
+async function device(i) {
+  const child = spawn(
+    join(
+      cwd,
+      "bin",
+      process.platform === "win32" ? "ictp-client.exe" : "ictp-client",
+    ),
+    [],
+    {
+      cwd,
+      env: {
+        ...process.env,
+        ICTP_CLIENT_DIR: join(dir, String(i)),
+        COMPUTERNAME: "lab-" + i,
+      },
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "inherit"],
+    },
+  );
+  children.push(child);
+  const url = new URL(
+    (await once(createInterface({ input: child.stdout }), "line"))[0],
+  );
+  const call = async (op, data = {}) => {
+    const r = await fetch(url.origin + "/api/" + op, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + url.hash.slice(1),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(data),
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!r.ok) throw Error(op + " " + (await r.text()));
+    return r.json();
+  };
+  child.call = call;
+  call.terminal = async (session) => {
+    const ws = new WebSocket(url.origin.replace("http:", "ws:") + "/terminal", {
+      headers: { Origin: url.origin },
+    });
+    ws.binaryType = "arraybuffer";
+    let output = "";
+    ws.onmessage = (e) => {
+      output +=
+        typeof e.data === "string" ? e.data : Buffer.from(e.data).toString();
+    };
+    try {
+      await Promise.race([
+        once(ws, "open"),
+        delay(3000).then(() => {
+          throw Error("terminal upgrade timeout");
+        }),
+      ]);
+      ws.send(JSON.stringify({ token: url.hash.slice(1), session }));
+      ws.send("id -un\n");
+      await waitFor(() => /[\r\n]tester[\r\n]/.test(output));
+    } catch (e) {
+      throw Error(e.message + " " + output.slice(-260));
+    } finally {
+      ws.close();
+    }
+  };
+  assert.equal(
+    (
+      await fetch(url.origin + "/api/state", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      })
+    ).status,
+    403,
+  );
+  await call("connect", {
+    secret,
+    ip: `10.203.0.${i}`,
+    port: 31600 + i,
+    udp: 31700 + i,
+    pluginPort: 31800 + i,
+    seed: `udp://${host}:${i === 1 ? 31702 : 31701}`,
+    quic: true,
+  });
+  return call;
+}
+async function waitFor(fn) {
+  for (let i = 0; i < 50; i++) {
+    if (await fn()) return;
+    await delay(450);
+  }
+  throw Error("timeout");
+}
+const page = createServer((req, res) => res.end("plugin test"));
+page.listen(0, "127.0.0.1");
+await once(page, "listening");
+try {
+  const a = await device(1),
+    b = await device(2);
+  await waitFor(async () =>
+    (await a("state")).network.peers.some((p) => p.direct),
+  );
+  const A = (await a("state")).self,
+    B = (await b("state")).self;
+  const open = (plugin) => a("open", { id: B.id, plugin });
+  await a("pair", { code: B.code });
+  await assert.rejects(open("list"));
+  await b("pair", { code: A.code });
+  assert.deepEqual((await open("list")).services, {});
+  await b("enable", { plugin: "http", port: page.address().port });
+  await assert.rejects(open("http"));
+  await b("enable", { plugin: "agent" });
+  await b("grant", { id: A.id, grants: { http: "allow", agent: "allow" } });
+  const session = await open("http");
+  const url = "http://127.0.0.1:" + session.port;
+  assert.equal(await (await fetch(url)).text(), "plugin test");
+  console.log("Direct EasyTier, mutual TLS, default deny and HTTP passed");
+  await b("disable", { plugin: "http" });
+  await assert.rejects(fetch(url, { signal: AbortSignal.timeout(3000) }));
+  assert.ok((await open("agent")).agents);
+  await b("grant", { id: A.id, grants: {} });
+  await assert.rejects(open("agent"));
+  console.log("Independent stop and revocation passed");
+  if (process.argv.includes("--ssh")) {
+    const image =
+      "lscr.io/linuxserver/openssh-server@sha256:a4fbc36e47f31ff1c2283d010e71f8b6579e546b4cba90dde14610eeb710dc05";
+    const docker = (args, input) =>
+      execFileSync("docker", args, {
+        input,
+        encoding: "utf8",
+        windowsHide: true,
+      }).trim();
+    const cid = docker([
+      "run",
+      "--rm",
+      "-d",
+      "--tmpfs",
+      "/lab:mode=0700",
+      "-p",
+      "127.0.0.1::2222",
+      "--entrypoint",
+      "/bin/sleep",
+      image,
+      "150",
+    ]);
+    const run = (...args) => docker(["exec", cid, ...args]);
+    const write = (name, text) =>
+      docker(["exec", "-i", cid, "tee", `/lab/${name}`], text + "\n");
+    try {
+      await b("enable", { plugin: "ca" });
+      const ca = (await b("state")).plugins.find((p) => p.id === "ca").active
+        .publicKey;
+      write("ca.pub", ca);
+      run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", "/lab/host");
+      run("adduser", "-D", "-s", "/bin/sh", "tester");
+      docker(
+        ["exec", "-i", cid, "chpasswd"],
+        "tester:" + randomBytes(24).toString("hex") + "\n",
+      );
+      write(
+        "sshd_config",
+        `Port 2222
+HostKey /lab/host
+TrustedUserCAKeys /lab/ca.pub
+AuthorizedKeysFile none
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+DisableForwarding yes
+AllowUsers tester`,
+      );
+      docker([
+        "exec",
+        "-d",
+        cid,
+        "/usr/sbin/sshd.pam",
+        "-D",
+        "-E",
+        "/lab/log",
+        "-f",
+        "/lab/sshd_config",
+      ]);
+      const sshPort = Number(
+        docker(["port", cid, "2222/tcp"]).split(":").at(-1),
+      );
+      await delay(400);
+      await b("enable", { plugin: "ssh", port: sshPort });
+      await b("grant", { id: A.id, grants: { ssh: "allow", ca: "tester" } });
+      const ssh = (account) =>
+        a("open", { id: B.id, plugin: "ssh", account, certificate: true });
+      await assert.rejects(ssh("other"));
+      const signed = await ssh("tester");
+      await a.terminal(signed.session);
+      await a("close", { session: signed.session });
+      console.log("SSH CA, account check and WebSocket terminal login passed");
+    } finally {
+      docker(["stop", "-t", "1", cid]);
+    }
+  }
+  await a("download", { role: "coordinator", up: 100, down: 300, allow: true });
+  const { token } = await a("token");
+  await b("download", {
+    role: "agent",
+    coordinator: "http://10.203.0.1:31601",
+    token,
+    up: 100,
+    down: 300,
+    allow: true,
+  });
+  await waitFor(async () => (await b("state")).download.registered);
+  await b("stop");
+  await a("stop");
+  assert.ok((await a("state")).network.peers.some((p) => p.direct));
+  console.log("Download registration, stop without disconnect passed");
+  await b("forget", { id: A.id });
+  await assert.rejects(open("list"));
+  await a("disconnect");
+  await b("disconnect");
+  assert.equal((await a("state")).network, null);
+} finally {
+  page.close();
+  await Promise.allSettled(
+    children.map(async (c) => {
+      const end = once(c, "exit");
+      try {
+        await c.call?.("quit");
+        await Promise.race([end, delay(2500)]);
+      } finally {
+        if (c.exitCode === null) c.kill();
+      }
+    }),
+  );
+  await rm(dir, { recursive: true, force: true, maxRetries: 4 });
+}

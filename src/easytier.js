@@ -31,8 +31,9 @@ export function validateMeshTarget(url) {
   return dst;
 }
 
-export function meshConfig({ip, seed, udp, secret, port, quic = true, offline = false}, wsPort) {
+export function meshConfig({ip, seed, udp, secret, port, pluginPort, quic = true, offline = false}, wsPort) {
   if (!isMeshIP(ip) || !validPort(udp) || !validPort(port)) throw Error('请检查虚拟 IP、UDP 和业务端口。');
+  if (pluginPort !== undefined && (!validPort(pluginPort) || pluginPort === port)) throw Error('插件入口端口无效。');
   if (typeof secret !== 'string' || secret.length < 24 || secret.length > 256 || /[\s\x00-\x1f\x7f]/.test(secret))
     throw Error('请输入 24 到 256 位组网密钥，不能含空白字符。');
   if (wsPort) {
@@ -44,7 +45,7 @@ export function meshConfig({ip, seed, udp, secret, port, quic = true, offline = 
   const network = 'ictp-' + createHash('sha256').update(secret).digest('hex').slice(0,24);
   return `ipv4 = "${ip}/24"
 listeners = ["udp://0.0.0.0:${udp}"]
-tcp_whitelist = ["${port}"]
+tcp_whitelist = ${JSON.stringify([port,pluginPort].filter(Boolean).map(String))}
 udp_whitelist = ["0"]
 ${offline ? 'stun_servers = []\ntcp_stun_servers = []' : ''}
 [[peer]]
@@ -136,12 +137,10 @@ async function forwardDiscovery(alias,port) {
   throw Error('无法连接 SSH 引导入口。请确认该别名已配置免交互登录，并核对服务器主机密钥。');
 }
 
-export async function startEasyTier(options, settings) {
+export async function startMesh(settings) {
   const {ip,quic = true,binDir = process.env.ICTP_ET_BIN || resolve('bin'),onExit} = settings;
-  const port = options.port ?? (options.role === 'agent' ? 8788 : 8787);
+  const port = settings.port;
   const advertise = `http://${ip}:${port}`;
-  if (options.coordinator && validateMeshTarget(options.coordinator).hostname === ip)
-    throw Error('协作节点与汇聚机需要不同的虚拟 IP。');
   const rpc = `${loopback}:${await localPort()}`;
   const sshAlias = /^ssh:\/\/([a-zA-Z0-9][a-zA-Z0-9_.-]{0,79})$/.exec(settings.seed)?.[1];
   const sshPort = sshAlias ? await localPort() : undefined;
@@ -162,7 +161,7 @@ export async function startEasyTier(options, settings) {
   const core = spawn(join(binDir,program('easytier-core')),args,{
     windowsHide:true,stdio:'ignore',env,
   });
-  let dead = false, closing = false, runtime;
+  let dead = false, closing = false;
   const ended = new Promise(resolve => {
     core.once('error', () => { dead = true; resolve(); });
     core.once('close', () => { dead = true; resolve(); });
@@ -192,6 +191,15 @@ export async function startEasyTier(options, settings) {
     await cli('port-forward','add','tcp',local,dst);
     return `http://${local}`;
   }
+  async function forward(host,remotePort) {
+    if (!isMeshIP(host) || host === ip || !validPort(remotePort)) throw Error('请选择其他组网设备。');
+    if (dead || closing) throw Error('EasyTier 已停止。');
+    const target = `${host}:${remotePort}`;
+    if (!forwards.has(target)) {
+      forwards.set(target,bind(target).catch(error => { forwards.delete(target); throw error; }));
+    }
+    return forwards.get(target);
+  }
   async function peerFetch(url,init) {
     const dst = validateMeshTarget(url);
     if (dead || closing) throw Error('EasyTier 已停止。');
@@ -199,10 +207,7 @@ export async function startEasyTier(options, settings) {
     if (dst.hostname === ip) {
       if (dst.origin !== advertise) throw Error('不能通过虚拟网络访问本机其他端口。');
     } else {
-      if (!forwards.has(dst.host)) {
-        forwards.set(dst.host,bind(dst.host).catch(error => { forwards.delete(dst.host); throw error; }));
-      }
-      origin = await forwards.get(dst.host);
+      origin = await forward(dst.hostname,+dst.port);
     }
     if (dead || closing) throw Error('EasyTier 已停止。');
     return fetch(origin+dst.pathname+dst.search,{...init,redirect:'error'});
@@ -216,30 +221,57 @@ export async function startEasyTier(options, settings) {
       await delay(180);
     }
     if (!ready) throw Error('EasyTier 启动失败。请检查核心组件、引导地址与 UDP 端口。');
-    runtime = await startRuntime({...options,host:loopback,port,advertise,peerFetch,pullTransfers:true});
-    runtime.localURL = `http://${loopback}:${port}`;
-    runtime.mesh = async () => {
+    const status = async () => {
       const list=await peers();
       return {
         ip,quic,seedOnline:list.some(row=>row.cost==='p2p'&&!row.ipv4),
         peers:list.filter(row => isMeshIP(row.ipv4) && row.ipv4 !== ip)
-          .map(row => ({ip:row.ipv4,direct:row.cost === 'p2p',ms:row.lat_ms,loss:row.loss_rate})),
+          .map(row => ({ip:row.ipv4,name:row.hostname,direct:row.cost === 'p2p',ms:row.lat_ms,loss:row.loss_rate})),
       };
     };
-    const close = runtime.close;
-    runtime.close = async () => {
-      if (closing) return;
+    let stopped;
+    function close() {
       closing = true;
-      try { await stop(); } finally { await close(); }
-    };
+      return stopped ??= stop();
+    }
+    const mesh = {ip,port,advertise,status,peerFetch,forward,close};
     ended.then(async () => {
       if (closing) return;
-      await runtime.close();
-      onExit?.(runtime,'EasyTier 已退出，下载节点已停止。');
+      try { await close(); } finally { await onExit?.(mesh); }
     });
-    return runtime;
+    return mesh;
   } catch(error) {
     await stop();
     throw error;
   }
+}
+
+export async function startMeshDownload(mesh,options) {
+  if (options.coordinator && validateMeshTarget(options.coordinator).hostname === mesh.ip)
+    throw Error('协作节点与汇聚机需要不同的虚拟 IP。');
+  const runtime = await startRuntime({...options,host:loopback,port:options.port ?? mesh.port,
+    advertise:mesh.advertise,peerFetch:mesh.peerFetch,pullTransfers:true});
+  runtime.localURL = `http://${loopback}:${runtime.port}`;
+  runtime.mesh = mesh.status;
+  return runtime;
+}
+
+// The standalone CLI owns the mesh. Desktop plugins borrow it until stopped.
+export async function startEasyTier(options,settings) {
+  let runtime,exited=false;
+  const port = options.port ?? (options.role === 'agent' ? 8788 : 8787);
+  const mesh = await startMesh({...settings,port,onExit:async()=>{
+    exited=true;
+    if(runtime) {
+      await runtime.close();
+      settings.onExit?.(runtime,'EasyTier 已退出，下载节点已停止。');
+    }
+  }});
+  try {
+    runtime=await startMeshDownload(mesh,options);
+    const close=runtime.close;
+    runtime.close=async()=>{try{await mesh.close()}finally{await close()}};
+    if(exited){await runtime.close();throw Error('EasyTier 已退出。')}
+    return runtime;
+  } catch(error) { await mesh.close();throw error; }
 }

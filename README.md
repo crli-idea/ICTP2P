@@ -6,7 +6,11 @@
 
 ## EasyTier 直连与 QUIC
 
-Windows 解压 ZIP，双击 `ICTP2P.exe`，打开「分布式下载」并选「EasyTier · P2P 直连」。无需开启 Tailscale。汇聚机使用 `10.203.0.1`，点「生成并复制组网密钥」，启动后另行复制下载令牌。协作节点从 `10.203.0.2` 起使用不同地址。每台设备使用相同组网密钥和下载令牌，两种凭据不能混用。
+Windows 插件版解压 ZIP，双击 `ICTP2P.exe`，在「我的设备」连接虚拟网络。两台机器分别使用 `10.203.0.1` 和 `10.203.0.2`。一端生成组网密钥，另一端输入相同密钥。默认使用 EasyTier 用户态网络，无需安装 Tailscale。
+
+在两端交换名片并核对设备指纹。目标端在「插件中心」开启服务，在「访问权限」里选择设备授权。访问端点击已配对设备，查询可用功能。[插件目录](plugins/README.md) · [Windows 使用说明](client/使用说明.txt) · [客户端架构](docs/index.html#program)
+
+协作下载需要另行启动下载插件。汇聚机复制下载令牌，协作节点输入该令牌及汇聚机虚拟地址。下载令牌和组网密钥分开使用。停止下载后组网继续运行。
 
 选择引导地址时按网络条件填写。
 
@@ -100,7 +104,7 @@ node src/cli.js agent --mode managed --data data/managed --coordinator http://10
 
 只有自动发现需要 `bin/control`。将它放在拥有独立网络命名空间、内核 WireGuard、`NET_ADMIN`、`ip` 和 `wg` 的 Linux 容器中。`ICTP_CONTROL_MEMBERS` 格式见 `compose.mesh-lab.yaml`，每台设备使用不同的高强度凭证。`ICTP_CONTROL_WG_ENDPOINT` 填双方可达的实际 IPv4 和 UDP 端口。持久化私有目录 `/data`，对外提供 TCP 8791 和 UDP 51820，使用 `bin/control -cert /certs/fullchain.pem -key /certs/privkey.pem` 启动。客户端填写证书对应的 HTTPS 地址及端口。线上 Headscale 地址无法直接替代这个服务。
 
-源码构建使用 Docker 的 Go 镜像。仓库根目录运行 `python desktop/build-linux.py` 或在 Windows 运行 `python desktop/build.py`。Windows 构建还需 `artifacts/desktop-deps` 中现有的固定依赖和许可文件。
+Windows 插件版在项目根目录运行 `python desktop/build.py`。需要 Rust MSVC、Visual Studio C++ Build Tools、Node.js 22.12+、npm、Python 3 和 `artifacts/desktop-deps` 中的固定 Node 运行时与许可文件。`python desktop/build.py --legacy` 构建原来的 Headscale 面板。Linux 下载 CLI 使用 `python desktop/build-linux.py`。旧版 Windows 和 Linux CLI 构建使用 Docker 的 Go 镜像。
 
 ## 组网与 SSH CA 测试
 

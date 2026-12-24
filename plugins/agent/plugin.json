@@ -1,0 +1,6 @@
+{
+  "id": "agent",
+  "version": "0.2.0",
+  "runtime": "rust",
+  "permission": "agent.read"
+}

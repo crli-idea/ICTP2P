@@ -7,7 +7,16 @@ root = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser()
 parser.add_argument('--deps',type=Path,default=root/'artifacts/desktop-deps')
 parser.add_argument('--out',type=Path,default=root/'artifacts/ICTP2P-Windows-x64.zip')
+parser.add_argument('--legacy',action='store_true',help='Build the older Headscale panel')
 args = parser.parse_args()
+client = root / 'client'
+if not args.legacy:
+    local=root/'artifacts/cargo/bin'
+    if not shutil.which('cargo') and (local/'cargo.exe').exists():
+        os.environ.update(CARGO_HOME=str(local.parent),RUSTUP_HOME=str(root/'artifacts/rustup'),PATH=str(local)+os.pathsep+os.environ['PATH'])
+    subprocess.run(['cargo','build','--release','--locked'],cwd=client,check=True)
+    subprocess.run(['npm.cmd','ci','--no-audit','--no-fund'],cwd=client/'web',check=True)
+    subprocess.run(['npm.cmd','run','build'],cwd=client/'web',check=True)
 deps, output = args.deps.resolve(), args.out.resolve()
 output.parent.mkdir(exist_ok=True,parents=True)
 def digest(p):
@@ -47,30 +56,36 @@ with tempfile.TemporaryDirectory(prefix='ictp-win-') as tmp:
     app=stage/'app'
     for folder in ['bin','licenses','src','web','panel']:
         (app/folder).mkdir(parents=True)
-    subprocess.run(['docker','run','--rm','-v',f'{root}:/app:ro','-v',f'{app}:/dist',
-                    '-v','ictp-go-build:/root/.cache/go-build','-v','ictp-go-mod:/go/pkg/mod',
-                    '-e','GOOS=windows','-e','GOARCH=amd64','golang:1.27.3-alpine',
-                    'sh','/app/desktop/tunnel/build.sh'],check=True)
+    if args.legacy:
+        subprocess.run(['docker','run','--rm','-v',f'{root}:/app:ro','-v',f'{app}:/dist',
+                        '-v','ictp-go-build:/root/.cache/go-build','-v','ictp-go-mod:/go/pkg/mod',
+                        '-e','GOOS=windows','-e','GOARCH=amd64','golang:1.27.3-alpine',
+                        'sh','/app/desktop/tunnel/build.sh'],check=True)
     for name,h in hashes.items():
+        if not args.legacy and name!='node.exe':continue
         if digest(deps/name)!=h:
             raise ValueError('Unexpected binary: '+name)
         shutil.copy2(deps/name,app/'bin'/name)
-    for name in ['Go','x-crypto','x-sys','Node','Tailscale','Wintun']:
+    for name in (['Go','x-crypto','x-sys','Node','Tailscale','Wintun'] if args.legacy else ['Node']):
         shutil.copy2(deps/f'LICENSE-{name}.txt',app/'licenses')
     bundle('windows-x86_64',app)
     for name in ['runtime','common','coordinator','peer','origin','sink','planner','tunnel','easytier']:
         shutil.copy2(root/'src'/(name+'.js'),app/'src')
     for item in ['index.html','app.js','style.css']:
         shutil.copy2(root/'web'/item,app/'web')
-    for item in ['index.html','main.js','main.css']:
-        shutil.copy2(root/'desktop/panel'/item,app/'panel')
-    shutil.copy2(root/'desktop/server.mjs',app)
+    if args.legacy:
+        shutil.copytree(root/'desktop/panel',app/'panel',dirs_exist_ok=True)
+        shutil.copy2(root/'desktop/server.mjs',app)
+    else:
+        shutil.copytree(client/'web/dist',app/'panel',dirs_exist_ok=True)
+        shutil.copy2(client/'target/release/ictp-client.exe',app/'bin')
+        shutil.copy2(client/'bridge.mjs',app)
     (app/'package.json').write_text('{"type":"module","private":true}\n',encoding='utf8')
-    (stage/'使用说明.txt').write_text((root/'desktop/使用说明.txt').read_text(encoding='utf8'),encoding='utf-8-sig')
+    (stage/'使用说明.txt').write_text(((root/'desktop' if args.legacy else client)/'使用说明.txt').read_text(encoding='utf8'),encoding='utf-8-sig')
     ico=Path(tmp)/'app.ico'
     ico.write_bytes(logo())
     csc=Path(os.environ['SystemRoot'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-    subprocess.run([csc,'/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001',
+    subprocess.run([csc,'/define:LEGACY' if args.legacy else '/define:PLUGIN_HOST','/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001',
                     '/reference:System.ServiceProcess.dll','/win32icon:'+str(ico),'/out:'+str(stage/'ICTP2P.exe'),root/'desktop/Launcher.cs'],check=True)
     with zipfile.ZipFile(output,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=5) as z:
         for p in sorted(stage.rglob('*')):

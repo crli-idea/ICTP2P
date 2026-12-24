@@ -1,0 +1,6 @@
+{
+  "id": "download",
+  "version": "0.2.0",
+  "runtime": "node",
+  "permission": "download.token"
+}

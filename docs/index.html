@@ -279,9 +279,9 @@
 
     <section id="program" aria-labelledby="program-title">
       <h2 id="program-title">客户端架构</h2>
-      <p>EasyTier 视图展示拟议的插件架构。切换到其他版本，可查看已有的下载类和组网实现。</p>
+      <p>EasyTier 视图展示 Windows 插件客户端。切换到其他版本可查看下载调度和旧版组网实现。</p>
       <div class="switch" role="group" aria-label="选择组网实现">
-        <button data-mode="easytier" aria-pressed="true">EasyTier · 插件方案</button>
+        <button data-mode="easytier" aria-pressed="true">EasyTier · 插件客户端</button>
         <button data-mode="desktop" aria-pressed="false">已有 Tailscale</button>
         <button data-mode="direct" aria-pressed="false">普通直连</button>
         <button data-mode="static" aria-pressed="false">静态 WireGuard</button>
@@ -290,7 +290,7 @@
       </div>
       <div id="variants" aria-live="polite">
         <div id="easytier">
-          <p>已接入 Windows 下载面板和 Linux 命令行。选择「EasyTier · P2P 直连」后，QUIC Proxy 默认开启。阿里云只转发组网消息，下载分块由下一跳主动拉取。下图展示完整插件方案。<a href="../README.md#easytier-直连与-quic">启动与部署</a></p>
+          <p>两端运行同一客户端。先连接网络，再交换设备名片，按需开放服务。下载使用独立令牌，停止下载后网络继续运行。<a href="../README.md#easytier-直连与-quic">启动与部署</a></p>
         </div>
         <div id="desktop" hidden>
           <p>解压后双击 <code>ICTP2P.exe</code>。现有电脑复用 Tailscale 服务。安装包也附带同一引擎，干净系统上的服务和驱动安装尚待实测。<a href="../desktop/使用说明.txt">使用说明</a></p>
@@ -363,13 +363,13 @@
                 <rect class="network-area" width="348" height="104" rx="8"/>
                 <text class="class-name network-label" x="18" y="29">EasyTier · 10.203.0.1</text>
                 <text class="mesh-copy" x="18" y="56">查询链路状态，连接目标虚拟端口</text>
-                <text class="mesh-code" x="18" y="84">Mesh.connect(device, service)</text>
+                <text class="mesh-code" x="18" y="84">gateway::open(device, plugin)</text>
               </g>
               <g transform="translate(654 224)">
                 <rect class="network-area" width="348" height="104" rx="8"/>
                 <text class="class-name network-label" x="18" y="29">EasyTier · 10.203.0.2</text>
                 <text class="mesh-copy" x="18" y="56">仅接收指定服务，隔离本机管理接口</text>
-                <text class="mesh-code" x="18" y="84">Mesh.listen(service)</text>
+                <text class="mesh-code" x="18" y="84">gateway::listen()</text>
               </g>
               <path class="connector" d="M386 270H654" marker-end="url(#class-call)"/>
               <path class="connector" d="M654 284H386" marker-end="url(#class-call)"/>
@@ -386,27 +386,27 @@
                 <rect class="class-box" width="348" height="106" rx="8"/>
                 <text class="class-name" x="18" y="29">PluginHost · 插件管理</text>
                 <text class="mesh-copy" x="18" y="56">管理启停，携带本机身份请求服务</text>
-                <text class="mesh-code" x="18" y="84">open(B, "ssh", account)</text>
+                <text class="mesh-code" x="18" y="84">身份验证 · 双向 TLS</text>
               </g>
               <g transform="translate(654 377)">
                 <rect class="class-box" width="348" height="106" rx="8"/>
                 <text class="class-name" x="18" y="29">PluginHost · 本地授权</text>
                 <text class="mesh-copy" x="18" y="56">核验已配对设备、操作和目标账号</text>
-                <text class="mesh-code" x="18" y="84">authorize(A, "ssh", account)</text>
+                <text class="mesh-code" x="18" y="84">设备指纹 · 插件权限 · 签证账号</text>
               </g>
               <g transform="translate(38 531)">
                 <rect class="class-box" width="348" height="144" rx="8"/>
                 <text class="class-name" x="18" y="30">本地浏览器 · 选择设备与操作</text>
                 <text class="mesh-copy" x="18" y="61">SSH 终端　·　打开远端 HTTP 页面</text>
-                <text class="mesh-copy" x="18" y="91">查看桌面　·　请求键鼠控制</text>
-                <text class="mesh-copy" x="18" y="121">管理 Agent　·　发起协作下载</text>
+                <text class="mesh-copy" x="18" y="91">通过系统 RDP 客户端连接桌面</text>
+                <text class="mesh-copy" x="18" y="121">查看 Agent　·　发起协作下载</text>
               </g>
               <g transform="translate(654 531)">
                 <rect class="class-box" width="348" height="144" rx="8"/>
                 <text class="class-name" x="18" y="30">目标插件 · 仅启用所需服务</text>
                 <text class="mesh-copy" x="18" y="61">本地 SSH CA 与 OpenSSH　·　网站</text>
-                <text class="mesh-copy" x="18" y="91">桌面采集与输入　·　系统权限检查</text>
-                <text class="mesh-copy" x="18" y="121">Codex / Claude / A2A　·　下载节点</text>
+                <text class="mesh-copy" x="18" y="91">已有 RDP 服务　·　系统登录验证</text>
+                <text class="mesh-copy" x="18" y="121">Codex / Claude 进程　·　下载节点</text>
               </g>
               <g text-anchor="middle">
                 <text class="wire-label" x="520" y="430">两端使用同一套程序</text>
@@ -566,14 +566,14 @@
           <div class="row"><dt>Android 与 macOS</dt><dd>Android 11 x86_64 模拟器内的核心经 QUIC 从 Linux 读取 64 KiB，字节一致。尚无 APK 和安卓真机测速。macOS 已加入 CI，等待运行结果。</dd></div>
           <div class="row"><dt>速度对照</dt><dd>Linux Docker 每档拉取三次 1 MiB，按中位耗时计算，数值依次为普通模式和 QUIC Proxy。未加限速为 156.65 / 175.20 Mbps。每方向 15 ms、限速 20 Mbps 为 3.90 / 15.87 Mbps。每方向 15 ms、丢包 0.5% 为 3.61 / 15.95 Mbps。每方向 40 ms、丢包 1% 为 1.36 / 8.91 Mbps。模拟结果不代表真实公网或端到端写盘速度。</dd></div>
           <div class="row"><dt>直传与中继</dt><dd>Linux 容器使用 EasyTier v2.7.2，无 TUN。A、B 在同一隔离网络通过引导节点发现彼此。直连后停止引导节点，再传输 32 MiB，SHA-256 一致。把两端分到不同网络并关闭自动直连，允许中继时 HTTP 成功，禁止中继时仍能发现对端，HTTP 失败。尚未验证跨公网打洞。</dd></div>
-          <div class="row"><dt>SSH CA</dt><dd>测试脚本代替用户配对、批准和交换公开材料。A 保管登录私钥，B 保管 CA 私钥。B 拒绝未签证的公钥，签发 5 分钟证书后允许登录。B 的 sshd 看到来源为 <code>127.0.0.1</code>，正式签发前要核验已配对的设备身份与申请账号。</dd></div>
+          <div class="row"><dt>SSH CA</dt><dd>两套 Windows 客户端交换设备名片并验证证书。目标端为 tester 签发 5 分钟 SSH 证书，通过 WebSocket 终端登录隔离的 Linux 容器。申请其他账号会被拒绝。<a href="../scripts/plugin-lab.mjs">集成测试</a></dd></div>
           <div class="row"><dt>本机复现</dt><dd>使用 Docker 的 Linux x86_64 容器、Python 3 和 curl，在项目根目录运行 <code>npm.cmd run test:easytier</code>。首次运行下载并核验官方压缩包。<a href="../scripts/easytier-lab.py">实验脚本</a> · <a href="https://easytier.cn/guide/network/host-public-server.html">共享节点配置</a></dd></div>
         </dl>
-        <h3>客户端接入计划</h3>
+        <h3>客户端实现</h3>
         <dl>
-          <div class="row"><dt>统一连接接口</dt><dd>当前由 <a href="../src/easytier.js">Node.js 适配器</a>管理独立的 Rust <code>easytier-core</code> 进程，按需映射回环端口。后续可对接<a href="https://github.com/EasyTier/EasyTier/blob/v2.7.2/easytier-core/src/instance/data_plane_extension.rs">进程内 TCP / UDP 接口</a>。图中方法为拟议接口。每个插件声明服务、操作和权限，目标端默认拒绝未授权操作。</dd></div>
-          <div class="row"><dt>浏览器与桌面</dt><dd>本机面板提供 Web SSH。远端网站用独立本地端口打开，与管理页面隔离。桌面插件需要目标系统提供远程桌面服务或屏幕采集和输入控制能力，观看、控制分开批准。无 TUN 时，系统浏览器要通过本地入口或代理访问虚拟网络。</dd></div>
-          <div class="row"><dt>Agent 与下载</dt><dd>Agent 插件分别接入 Codex、Claude 和 A2A，区分查看、派任务和批准操作。下载插件复用现有调度和测速逻辑，仅向业务服务可达的设备派单。插件宿主、自动签发与跨平台客户端仍待集成。</dd></div>
+          <div class="row"><dt>插件宿主</dt><dd>Rust 宿主管理设备配对、权限和连接。Vue 通过本机 Axum API 和 WebSocket 访问宿主。<a href="../plugins/README.md">插件目录</a>中的版本和权限声明随客户端构建，暂不支持在线安装。网络适配和下载引擎通过本机进程管道调用。</dd></div>
+          <div class="row"><dt>访问对端</dt><dd>设备通过双向 TLS 验证已交换的证书。目标端逐项授权。SSH CA 只为获准账号签发短期证书，OpenSSH 需事先信任目标端 CA。网页通过本机端口打开。桌面调用现有 RDP 服务，尚无独立屏幕采集和键鼠控制。</dd></div>
+          <div class="row"><dt>Agent 与下载</dt><dd>Agent 插件只统计 Codex 和 Claude 进程。会话管理和 A2A 尚未实现。下载插件独立使用下载令牌，复用原有调度与测速引擎。</dd></div>
         </dl>
       </div>
       <p class="section-intro" id="download-intro">一组下载任务只需要一个 <code>coordinator</code>。其他设备用 <code>agent</code> 模式向它注册。任一可达且获授权的节点都可作为汇聚点。</p>
@@ -721,7 +721,7 @@
       document.querySelector('.class-map figcaption'), diagram.querySelector('desc')];
     const variants = {
       easytier: {
-        caption: '蓝色虚线表示组网消息，绿色实线表示客户端之间的业务连接和本机调用。网络与 SSH CA 已在容器中验证，插件宿主是设计方案。',
+        caption: '蓝色虚线表示组网消息，绿色实线表示客户端之间的业务连接和本机调用。配对和服务授权由本机 Rust 宿主管理。',
         description: '阿里云只协助 A 和 B 发现对方。A 在浏览器选择插件，插件宿主通过 EasyTier 直连 B。B 核验设备和操作权限，再调用本地服务。'
       },
       lab: {
@@ -783,7 +783,7 @@
       document.getElementById('mesh-info').hidden = !mesh;
       document.getElementById('download-intro').hidden = mesh;
       document.querySelector('.class-reference').hidden = mesh;
-      document.getElementById('modules-title').textContent = mesh ? '插件与连接路径 · 设计方案' : '程序类图';
+      document.getElementById('modules-title').textContent = mesh ? '插件与连接路径' : '程序类图';
       if (mesh) {
         document.querySelector('.class-map figcaption').textContent = view.caption;
         diagram.querySelector('desc').textContent = view.description;

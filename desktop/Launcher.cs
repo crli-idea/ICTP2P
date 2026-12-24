@@ -15,6 +15,7 @@ class Desktop {
     static readonly string App = Assembly.GetExecutingAssembly().Location;
     static readonly string Root = Path.GetDirectoryName(App);
     static readonly string Bin = Path.Combine(Root, "app", "bin");
+#if LEGACY
     static readonly string SystemDir = Environment.SystemDirectory;
     static readonly string SSH = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"ssh");
     static readonly string Engine = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"ICTP2P","Network");
@@ -24,10 +25,12 @@ class Desktop {
     const string Begin = "# ICTP2P desktop begin";
     const string End = "# ICTP2P desktop end";
 
+#endif
     [STAThread]
     static int Main(string[] args) {
         Application.EnableVisualStyles();
         try {
+#if LEGACY
             if (args.Length>0) {
                 string verb=args[0];
                 if (!Regex.IsMatch(verb,@"\A(network|start|remove|trust|untrust|openssh|client)\z")) return 2;
@@ -45,6 +48,7 @@ class Desktop {
                 else Network(verb);
                 return 0;
             }
+#endif
             return Run();
         } catch (Exception ex) {
             MessageBox.Show(ex.Message,"ICTP2P",MessageBoxButtons.OK,MessageBoxIcon.Warning);
@@ -57,7 +61,11 @@ class Desktop {
         bool first;
         using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\ICTP2P-"+sid,out first)){
             if(!first){signal.Set();return 0;}
+#if LEGACY
             var start = new ProcessStartInfo(Path.Combine(Bin,"node.exe"),"server.mjs"){
+#else
+            var start = new ProcessStartInfo(Path.Combine(Bin,"ictp-client.exe")){
+#endif
                 WorkingDirectory=Path.Combine(Root,"app"),CreateNoWindow=true,UseShellExecute=false,
                 RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8
             };
@@ -101,6 +109,7 @@ class Desktop {
         return 0;
     }
 
+#if LEGACY
     static string Call(string file,string args,int ms=30000){
         using(var proc=Process.Start(new ProcessStartInfo(Path.Combine(SystemDir,file),args){
             WorkingDirectory=SystemDir,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true
@@ -207,4 +216,5 @@ class Desktop {
             throw;
         }
     }
+#endif
 }

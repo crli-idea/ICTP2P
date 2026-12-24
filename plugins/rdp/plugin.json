@@ -1,0 +1,6 @@
+{
+  "id": "rdp",
+  "version": "0.2.0",
+  "runtime": "rust",
+  "permission": "rdp.connect"
+}
