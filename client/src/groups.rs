@@ -36,6 +36,11 @@ pub async fn start(root: App) -> Result<()> {
         json!({"cert":B64.encode(&root.identity.cert),"key":B64.encode(&root.identity.key)}),
     )
     .await?;
+    if !root.managed && std::env::var_os("ICTP_UPDATE_EVENT").is_some() {
+        let _ = root.network.call("update", json!({
+            "op":"bootUpdate", "current":env!("CARGO_PKG_VERSION")
+        })).await;
+    }
     tokio::spawn(async move {
         loop {
             if root.shutdown.is_cancelled() {
@@ -229,12 +234,12 @@ async fn sync(root: &App) -> Result<()> {
 }
 pub async fn route(root: App, op: &str, d: Value) -> Result<Value> {
     match op {
-        "checkUpdate" | "updateStatus" | "downloadUpdate" => {
+        "checkUpdate" | "updateStatus" | "installUpdate" | "setAutoUpdate" => {
             return root
                 .network
                 .call(
                     "update",
-                    json!({"op":op,"current":env!("CARGO_PKG_VERSION")}),
+                    json!({"op":op,"current":env!("CARGO_PKG_VERSION"),"enabled":d["enabled"]}),
                 )
                 .await;
         }

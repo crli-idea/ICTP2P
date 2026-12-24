@@ -11,8 +11,10 @@ import {
   X509Certificate,
 } from "node:crypto";
 import { createServer } from "node:net";
-import { mkdir, open, unlink, link } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, open, unlink, link, copyFile, rm, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
 import { homedir } from "node:os";
 const base = process.env.ICTP_REGISTRY || "https://et.1663543.xyz/ictp";
 if (
@@ -241,18 +243,19 @@ const releaseKey = createPublicKey({
   format: "der",
   type: "spki",
 });
-let update = {};
+let update = {}, automatic = true, checking;
+const portable = process.platform === "win32" && !!process.env.ICTP_UPDATE_EVENT;
 function newer(a, b) {
   const rhs = b.split(".").map(Number);
   for (const [i, n] of a.split(".").map(Number).entries())
     if (n !== rhs[i]) return n > rhs[i];
   return false;
 }
-async function download(info) {
-  const dir = join(homedir(), "Downloads");
+async function download(info, target) {
+  const dir = target || join(homedir(), "Downloads");
   await mkdir(dir, { recursive: true });
-  const dest = join(dir, info.file),
-    tmp = dest + "." + fresh() + ".part";
+  const dest = join(dir, target ? "package.zip" : info.file),
+    tmp = target ? dest : dest + "." + fresh() + ".part";
   // Pin the version even if a newer release appears after the user checks.
   const r = await releaseAsset(`download/v${info.version}/${info.file}`, 900000);
   const hash = createHash("sha256");
@@ -267,16 +270,45 @@ async function download(info) {
     await out.close();
     if (info.received !== info.size || hash.digest("hex") !== info.sha256)
       throw Error("校验失败，已丢弃下载文件。");
-    await link(tmp, dest);
-    info.path = dest;
+    if (!target) {
+      await link(tmp, dest);
+      info.path = dest;
+    }
   } finally {
     await out.close();
-    await unlink(tmp).catch(() => {});
+    if (!target) await unlink(tmp).catch(() => {});
   }
 }
-export async function updates(op, current) {
-  if (op === "updateStatus" || update.downloading) return update;
-  if (op === "checkUpdate") {
+async function install(info) {
+  // Work beside the program so replacement and rollback stay on one volume.
+  const dir = resolve("..", ".ictp-update-" + randomBytes(16).toString("hex"));
+  await mkdir(dir);
+  try {
+    await download(info, dir);
+    info.preparing = true;
+    const worker = join(dir, "apply.exe");
+    await copyFile(resolve("bin", "ictp-update.exe"), worker);
+    await new Promise((ok, fail) => {
+      const child = spawn(worker, [info.sha256], {
+        cwd: dir, windowsHide: true, stdio: ["ignore", "pipe", "ignore"],
+      });
+      child.once("error", fail);
+      const lines = createInterface({ input: child.stdout });
+      let failure;
+      lines.on("line", (line) => {
+        if (line === "ready") {
+          info.restarting = true;
+          ok();
+        } else failure = line;
+      });
+      child.once("close", () => fail(Error(failure || "更新程序未能启动。")));
+    });
+  } catch (error) {
+    await rm(dir, { recursive: true, force: true, maxRetries: 4 }).catch(() => {});
+    throw error;
+  }
+}
+async function check(current) {
     const r = await releaseAsset("latest/download/latest.json", 20000);
     const { manifest, signature } = await r.json();
     if (
@@ -305,18 +337,50 @@ export async function updates(op, current) {
       file: `ICTP2P-${version}-Windows-x64.zip`,
       available: newer(version, current),
       windows: process.platform === "win32",
+      automatic,
+      portable,
     };
-  } else if (op === "downloadUpdate") {
+}
+export async function updates(op, current, enabled) {
+  if (op === "bootUpdate" || op === "setAutoUpdate") {
+    if (!portable) return {};
+    const setting = join(process.argv[2], "auto-update");
+    if (op === "setAutoUpdate") {
+      if (typeof enabled !== "boolean") throw Error("更新设置无效。");
+      await writeFile(setting, enabled ? "on" : "off");
+      automatic = enabled;
+      update.automatic = automatic;
+    } else {
+      automatic = (await readFile(setting, "utf8").catch(e => e.code === "ENOENT" ? "on" : "off")) === "on";
+      if (automatic && !process.env.ICTP_UPDATE_READY) {
+        updates("checkUpdate", current).then(info => {
+          if (automatic && info.available) return updates("installUpdate", current);
+        }).catch(() => {});
+      }
+    }
+    return { automatic };
+  }
+  if (op === "updateStatus") return { ...update, portable, automatic, checking: !!checking };
+  if (update.downloading || update.restarting) return update;
+  if (op === "checkUpdate") {
+    checking ??= check(current).finally(() => { checking = undefined; });
+    await checking;
+  } else if (op === "downloadUpdate" || op === "installUpdate") {
+    if (checking) await checking;
+    if (update.downloading || update.restarting) return update;
     if (!update.available || !update.windows) throw Error("没有适用更新。");
+    if (op === "installUpdate" && !portable) throw Error("请通过 ICTP2P.exe 启动客户端后更新。");
     Object.assign(update, { downloading: true, received: 0, error: null });
-    download(update)
+    const task = op === "installUpdate" ? install(update) : download(update);
+    task
       .catch((e) => {
         update.error =
-          e.code === "EEXIST"
-            ? "下载文件已存在，请先移走同名文件。"
+          ["EPERM","EACCES"].includes(e.code)
+            ? "无法写入程序目录，请检查该目录的写入权限。"
             : e.message;
       })
       .finally(() => {
+        update.preparing = false;
         update.downloading = false;
       });
   }

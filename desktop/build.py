@@ -104,6 +104,10 @@ with tempfile.TemporaryDirectory(prefix='ictp-win-') as tmp:
     ico=Path(tmp)/'app.ico'
     ico.write_bytes(logo())
     csc=Path(os.environ['SystemRoot'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+    if not args.legacy:
+        subprocess.run([csc,'/nologo','/target:exe','/platform:x64','/optimize+','/codepage:65001',
+                        '/reference:System.IO.Compression.dll','/out:'+str(app/'bin/ictp-update.exe'),
+                        root/'desktop/Updater.cs'],check=True)
     subprocess.run([csc,'/define:LEGACY' if args.legacy else '/define:PLUGIN_HOST','/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001',
                     '/reference:System.ServiceProcess.dll','/win32icon:'+str(ico),'/out:'+str(stage/'ICTP2P.exe'),root/'desktop/Launcher.cs'],check=True)
     with zipfile.ZipFile(output,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=5) as z:

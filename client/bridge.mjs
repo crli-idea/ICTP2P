@@ -53,7 +53,7 @@ async function call({ action, data: d }) {
     return action === "desktop" ? rdp.start(d) : rdp.end(d.id);
   }
   if (action === "registry") return control(d.op, d.body);
-  if (action === "update") return updates(d.op, d.current);
+  if (action === "update") return updates(d.op, d.current, d.enabled);
   if (action === "connect") {
     if (mesh || gate) throw Error("请先断开当前网络。");
     const { ip, udp, seed, secret, port, quic, pluginPort } = d;

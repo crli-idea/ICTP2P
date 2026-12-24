@@ -306,12 +306,21 @@ function manage(op: string, id = "") {
 function checkUpdate(op = "checkUpdate") {
   return run(async () => {
     if (op === "checkUpdate") {
-      update.value = undefined;
+      update.value = await api("updateStatus");
       show("软件更新");
     }
     update.value = await api(op);
-    if (dialog.value === "软件更新" && update.value.downloading)
-      updateTimer = window.setTimeout(() => checkUpdate("updateStatus"), 1200);
+    if (dialog.value === "软件更新" && update.value.downloading) {
+      clearTimeout(updateTimer);
+      updateTimer = window.setTimeout(() => checkUpdate("updateStatus"), 650);
+    }
+  });
+}
+function autoUpdate(enabled: boolean) {
+  return run(async () => {
+    const result = await api("setAutoUpdate", { enabled });
+    update.value.automatic = result.automatic;
+    tell(enabled ? "启动时自动安装新版" : "已关闭启动时自动更新");
   });
 }
 function show(name: string) {
@@ -508,9 +517,23 @@ onMounted(async () => {
     }
   }
   if (token) sessionStorage.setItem("panel", token);
-  refresh();
+  await refresh();
+  if (state.value) {
+    const watchStartup = async () => {
+      const status = await api("updateStatus").catch(() => null);
+      if (!status || dialog.value || exited.value) return;
+      if (status.checking) {
+        updateTimer = window.setTimeout(watchStartup, 900);
+      } else if (status.downloading || status.error || status.restarting) {
+        update.value = status;
+        show("软件更新");
+        checkUpdate("updateStatus");
+      }
+    };
+    watchStartup();
+  }
   timer = window.setInterval(() => {
-    if (!document.hidden && !busy.value && !exited.value) refresh();
+    if (!document.hidden && !busy.value && !exited.value && !update.value?.restarting) refresh();
   }, 5000);
 });
 onUnmounted(() => {
@@ -1057,6 +1080,11 @@ onUnmounted(() => {
         </template>
         <template v-else-if="dialog === '软件更新'">
           <strong>当前版本 {{ state.version }}</strong>
+          <label v-if="update?.portable" class="inline">
+            <input type="checkbox" :checked="update.automatic" :disabled="busy || update.downloading || update.restarting"
+              @change="autoUpdate(($event.target as HTMLInputElement).checked)" />
+            启动时自动更新
+          </label>
           <p>
             更新来源 ·
             <a
@@ -1076,26 +1104,23 @@ onUnmounted(() => {
             </p>
             <p>{{ update.notes }}</p>
             <template v-if="update.available && update.windows">
-              <progress
-                v-if="update.downloading"
-                :max="update.size"
-                :value="update.received"
-              ></progress>
-              <template v-else-if="update.path"
-                ><p>
-                  签名和文件校验通过。退出客户端，将新包解压到新目录后打开
-                  ICTP2P.exe。
-                </p>
-                <code>{{ update.path }}</code></template
-              >
+              <p v-if="update.restarting">正在重启客户端。新版控制台将自动打开，可以关闭本页。</p>
+              <p v-else-if="update.preparing">校验通过，正在准备安装文件…</p>
+              <template v-else-if="update.downloading">
+                <p>正在下载 {{ Math.floor(100 * update.received / update.size) }}% · 校验后自动安装并重启</p>
+                <progress :max="update.size" :value="update.received"></progress>
+              </template>
+              <p v-else-if="!update.portable">请通过 ICTP2P.exe 启动客户端以使用自动更新。</p>
               <button
                 v-else
                 class="primary"
-                @click="checkUpdate('downloadUpdate')"
+                :disabled="busy"
+                @click="checkUpdate('installUpdate')"
               >
-                从 GitHub 下载并校验 · Windows x64 ·
+                更新并重启 ·
                 {{ (update.size / 1048576).toFixed(1) }} MiB
               </button>
+              <p v-if="!update.restarting">更新会中断当前会话和下载，保留设备身份、网络与授权。重启后自动打开控制台。</p>
               <p v-if="update.error" class="error">{{ update.error }}</p>
             </template>
           </template>

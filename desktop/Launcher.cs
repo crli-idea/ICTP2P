@@ -51,6 +51,7 @@ class Desktop {
 #endif
             return Run();
         } catch (Exception ex) {
+            if(Environment.GetEnvironmentVariable("ICTP_UPDATE_READY")!=null) return 1;
             MessageBox.Show(ex.Message,"ICTP2P",MessageBoxButtons.OK,MessageBoxIcon.Warning);
             return 1;
         }
@@ -73,6 +74,10 @@ class Desktop {
             start.EnvironmentVariables.Remove("NODE_PATH");
             start.EnvironmentVariables.Remove("ICTP_TOKEN");
             start.EnvironmentVariables["ICTP_PANEL_PARENT"]=Process.GetCurrentProcess().Id.ToString();
+            string updateEvent=@"Local\ICTP2P-apply-"+Guid.NewGuid().ToString("N");
+            start.EnvironmentVariables["ICTP_UPDATE_EVENT"]=updateEvent;
+            start.EnvironmentVariables.Remove("ICTP_UPDATE_WORKER");
+            using(var apply=new EventWaitHandle(false,EventResetMode.AutoReset,updateEvent))
             using(var proc=Process.Start(start))
             using(var tray=new NotifyIcon()){
                 string url=proc.StandardOutput.ReadLine();
@@ -82,9 +87,7 @@ class Desktop {
                 Action open=()=>Process.Start(new ProcessStartInfo(url){UseShellExecute=true});
                 tray.Icon=Icon.ExtractAssociatedIcon(App);
                 tray.Text="ICTP2P · 本机控制台";
-                tray.ContextMenu=new ContextMenu(new []{
-                    new MenuItem("打开控制台",(s,e)=>open()),
-                    new MenuItem("退出控制台并停止下载",(s,e)=> {
+                Action quit=()=> {
                         if(!proc.HasExited) {
                             try {
                                 using(var client=new System.Net.WebClient()){
@@ -95,13 +98,42 @@ class Desktop {
                                 }
                             } catch { if(!proc.HasExited) proc.Kill(); }
                         }
-                    })
+                };
+                tray.ContextMenu=new ContextMenu(new []{
+                    new MenuItem("打开控制台",(s,e)=>open()),
+                    new MenuItem("退出控制台并停止下载",(s,e)=>quit())
                 });
                 tray.DoubleClick+=(s,e)=>open();
                 tray.Visible=true;
                 using(var timer=new System.Windows.Forms.Timer{Interval=500}){
-                    timer.Tick+=(s,e)=>{ if(proc.HasExited) Application.Exit(); else if(signal.WaitOne(0)) open(); };
+                    timer.Tick+=(s,e)=>{ if(proc.HasExited) Application.Exit(); else if(apply.WaitOne(0)) quit(); else if(signal.WaitOne(0)) open(); };
                     timer.Start();
+                    string ready=Environment.GetEnvironmentVariable("ICTP_UPDATE_READY");
+                    if(ready!=null) {
+                        try {
+                            var request=System.Net.WebRequest.Create(new Uri(url).GetLeftPart(UriPartial.Authority)+"/");
+                            request.Proxy=null;
+                            request.Timeout=8000;
+                            using(var response=request.GetResponse()) {}
+                        } catch { quit(); return 1; }
+                        using(var ack=EventWaitHandle.OpenExisting(ready)) ack.Set();
+                        Environment.SetEnvironmentVariable("ICTP_UPDATE_READY",null);
+                        var worker=Environment.GetEnvironmentVariable("ICTP_UPDATE_WORKER");
+                        Environment.SetEnvironmentVariable("ICTP_UPDATE_WORKER",null);
+                        ThreadPool.QueueUserWorkItem(delegate {
+                            try {
+                                using(var updater=Process.GetProcessById(Int32.Parse(worker))) {
+                                    var path=updater.MainModule.FileName;
+                                    var folder=Path.GetDirectoryName(path);
+                                    if(Path.GetDirectoryName(folder)!=Root || Path.GetFileName(path)!="apply.exe" ||
+                                       !Regex.IsMatch(Path.GetFileName(folder),@"^\.ictp-update-[a-f0-9]{32}$")) return;
+                                    updater.WaitForExit();
+                                    File.Delete(path);
+                                    Directory.Delete(folder,false);
+                                }
+                            } catch (Exception) { /* A failed update may retain its backup. */ }
+                        });
+                    }
                     try{open();Application.Run();}finally{tray.Visible=false;if(!proc.HasExited) proc.Kill();}
                 }
             }
