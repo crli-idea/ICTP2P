@@ -11,7 +11,7 @@ Windows 解压 ZIP，双击 `ICTP2P.exe`，打开「分布式下载」并选「E
 选择引导地址时按网络条件填写。
 
 * 同一局域网可以直接填 `udp://汇聚机实际IPv4:11010`，汇聚机和其他节点均可填写此地址。机器之间需要能访问对应 UDP 端口。
-* 独立引导节点可以填 `udp://服务器域名:11010`，云安全组和主机防火墙需要允许客户端访问 UDP 11010。
+* 独立引导节点填 `udp://服务器域名:3478`，云安全组和主机防火墙需要允许客户端访问 UDP 3478。此端口运行 EasyTier 引导协议。客户端本机监听端口仍为 UDP 11010。
 * 已有服务器免交互 SSH 登录的设备可填 `ssh://aliyun`，其中 `aliyun` 是本机 OpenSSH 别名。首次使用前核对服务器主机密钥。本地 SSH 仅连接引导服务的回环 TCP 11010。其他设备无需共享个人 SSH 私钥，可使用可达的 UDP 地址。引导断线后已建立的直连可继续，SSH 引导重连需重启下载节点。
 
 Linux 解压后在 `ICTP2P` 目录设置环境变量 `ICTP_ET_SECRET` 和 `ICTP_TOKEN`。前者为至少 24 位的随机组网密钥，后者为下载令牌。以 Windows 汇聚机实际地址 `192.168.1.10` 为例。
@@ -39,7 +39,7 @@ EasyTier 默认启用 QUIC Proxy，可在面板取消勾选或传 `--no-quic`。
 | `npm run test:easytier:speed` | 需要 `ictp2p-node:mesh` 镜像中的 tc。四档网络条件，原始结果写到 `artifacts/easytier-speed.json` |
 | `npm run test:easytier:android` | 启动下文 Android 实验环境后，使用同一镜像和模拟器测试用户态核心、QUIC 和 HTTP Range。未包含独立 APK |
 
-在启用用户级 systemd 和 rootless Podman 的 Linux x64 服务器上，运行 `python deploy/easytier/publish.py aliyun` 通过本机 SSH 别名部署或更新 `ictp-seed`。服务只发布 UDP 11010 和回环 TCP 11010，容器内管理端口不发布。用 `systemctl --user status ictp-seed` 查看服务，`systemctl --user disable --now ictp-seed` 停用。服务器使用独立生成的网络密钥，不保存客户端组网密钥或 SSH CA。
+在启用用户级 systemd 和 rootless Podman 的 Linux x64 服务器上，运行 `python deploy/easytier/publish.py aliyun` 通过本机 SSH 别名部署或更新 `ictp-seed`。Podman 将公网 UDP 3478 映射到容器 UDP 11010，TCP 11010 仅绑定服务器回环地址，容器内管理端口不发布。用 `systemctl --user status ictp-seed` 查看服务，`systemctl --user disable --now ictp-seed` 停用。服务器使用独立生成的网络密钥，不保存客户端组网密钥或 SSH CA。
 
 ## WireGuard 组网现状
 

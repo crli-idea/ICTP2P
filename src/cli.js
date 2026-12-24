@@ -18,7 +18,7 @@ node src/cli.js public --data DIRECTORY
 
 --mode direct          Existing network (default), static, managed or easytier
 --mesh-ip IP           EasyTier virtual IP (10.203.0.1 through 10.203.0.253)
---seed URL             EasyTier endpoint, e.g. udp://host:11010 or ssh://aliyun
+--seed URL             EasyTier endpoint, e.g. udp://host:3478 or ssh://aliyun
 --no-quic              Disable EasyTier QUIC Proxy in both directions
 --host 127.0.0.1       Direct mode bind interface
 --advertise URL        Direct mode reachable HTTP(S) origin

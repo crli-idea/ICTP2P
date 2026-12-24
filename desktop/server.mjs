@@ -26,7 +26,8 @@ const exists=path=>access(path).then(()=>true,()=>false);
 const text=path=>readFile(path,'utf8').catch(()=> '');
 const cfg=join(base,'settings.json');
 await mkdir(base,{recursive:true});
-const options=await loadJSON(cfg,{origin:'https://hs.1663543.xyz',role:'coordinator',port:8787,coordinator:'',up:100,down:300,allow:true});
+const options=await loadJSON(cfg,{origin:'',role:'coordinator',port:8787,coordinator:'',up:100,down:300,allow:true});
+if(options.origin==='https://hs.1663543.xyz')options.origin='';
 options.mode??=options.coordinator||await exists(join(base,options.role,'identity.json'))?'tailscale':'direct';
 options.profiles??={tailscale:{coordinator:options.coordinator}};
 const tunnelBin=bin('ictp-tunnel.exe');
@@ -91,6 +92,7 @@ async function admin(verb,...args){
   catch {fail('操作未完成。请查看 Windows 提示，确认管理员授权后再试。')}
 }
 async function joinNetwork(){
+  if(!options.origin)fail('请先在网络设置中填写可用的 Headscale 地址。');
   const net=await network();
   if(net.online||activeJoin)fail('已经连接或正在等待入网。');
   if(net.state!=='running')fail('请先启动组网服务。');

@@ -175,13 +175,13 @@
   <main class="wrap" id="top">
     <h1><span>设备协作下载，</span><span>按需选择连接方式</span></h1>
     <p class="lead">下图展示现有下载程序的工作方式。<a href="#program">查看 EasyTier 客户端架构</a>，了解 SSH、远程桌面、网页和 Agent 如何共用一张虚拟网络。</p>
-    <p>下图示例使用已有的 Headscale 网络，只有这种接入方式可能经过 DERP 中继。</p>
+    <p>当前部署使用 EasyTier，引导节点只协助发现对端。</p>
 
     <figure id="topology">
       <div class="canvas">
         <svg class="topology topology-desktop" viewBox="0 0 1040 410" role="img" aria-labelledby="desktop-title desktop-desc">
           <title id="desktop-title">ICTP2P 系统拓扑</title>
-          <desc id="desktop-desc">阿里云上的 Headscale 管理两台设备。Linux 通过虚拟网络把下载的块交给 Windows 汇聚。</desc>
+          <desc id="desktop-desc">阿里云的 EasyTier 引导节点协助设备发现彼此。Linux 通过虚拟网络把下载的块交给 Windows 汇聚。</desc>
           <defs>
             <marker id="d-control" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto"><path d="M0 0L10 5 0 10Z" fill="#5373a4"/></marker>
             <marker id="d-data" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto-start-reverse"><path d="M0 0L10 5 0 10Z" fill="#08634e"/></marker>
@@ -201,21 +201,21 @@
           <path class="file" d="M147 308V265" marker-end="url(#d-file)"/>
           <path class="file" d="M873 265V308" marker-end="url(#d-file)"/>
 
-          <text class="name" x="520" y="55" text-anchor="middle">阿里云 · Headscale</text>
-          <text class="control-label" x="520" y="79" text-anchor="middle">认证设备 · 分配虚拟 IP</text>
-          <text class="control-label" x="520" y="100" text-anchor="middle">交换公钥与 UDP 端点</text>
-          <text class="control-label" x="255" y="59" text-anchor="middle">设备注册 API</text>
-          <text class="control-label" x="769" y="59" text-anchor="middle">设备注册 API</text>
+          <text class="name" x="520" y="55" text-anchor="middle">阿里云 · EasyTier</text>
+          <text class="control-label" x="520" y="79" text-anchor="middle">引导入口 · UDP 3478</text>
+          <text class="control-label" x="520" y="100" text-anchor="middle">交换连接地址 · 禁止业务中继</text>
+          <text class="control-label" x="255" y="59" text-anchor="middle">发现对端</text>
+          <text class="control-label" x="769" y="59" text-anchor="middle">发现对端</text>
 
           <text class="name" x="52" y="196">Linux 容器</text>
-          <text class="ip" x="52" y="222">100.64.0.2</text>
+          <text class="ip" x="52" y="222">10.203.0.2</text>
           <text class="meta" x="52" y="246">Agent · 下载指定范围</text>
           <text class="file-label" x="756" y="154">Windows 宿主机</text>
           <text class="name" x="780" y="196">本机客户端</text>
-          <text class="ip" x="780" y="222">100.64.0.1</text>
+          <text class="ip" x="780" y="222">10.203.0.1</text>
           <text class="meta" x="780" y="246">Coordinator · 测速与派单</text>
 
-          <text class="data-label" x="500" y="207" text-anchor="middle">WireGuard · 优先直连，可走 DERP</text>
+          <text class="data-label" x="500" y="207" text-anchor="middle">EasyTier · UDP 直连与 QUIC Proxy</text>
           <text class="meta" x="500" y="246" text-anchor="middle">← Windows 发任务　　Linux 传文件块 →</text>
 
           <text class="name" x="52" y="338">文件源</text>
@@ -227,7 +227,7 @@
 
         <svg class="topology topology-mobile" viewBox="0 0 360 440" role="img" aria-labelledby="mobile-title mobile-desc">
           <title id="mobile-title">ICTP2P 系统拓扑</title>
-          <desc id="mobile-desc">Headscale 协调连接，Linux 取回文件块并交给 Windows 汇聚。</desc>
+          <desc id="mobile-desc">EasyTier 协调连接，Linux 取回文件块并交给 Windows 汇聚。</desc>
           <defs>
             <marker id="m-control" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto"><path d="M0 0L10 5 0 10Z" fill="#5373a4"/></marker>
             <marker id="m-data" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto-start-reverse"><path d="M0 0L10 5 0 10Z" fill="#08634e"/></marker>
@@ -247,19 +247,19 @@
           <path class="file" d="M292 220V341" marker-end="url(#m-file)"/>
           <path class="file" d="M27 341V220" marker-end="url(#m-file)"/>
 
-          <text class="name" x="180" y="42" text-anchor="middle">阿里云 · Headscale</text>
-          <text class="control-label" x="180" y="61" text-anchor="middle">认证设备 · 分配虚拟 IP</text>
-          <text class="control-label" x="180" y="78" text-anchor="middle">交换公钥和 UDP 端点</text>
+          <text class="name" x="180" y="42" text-anchor="middle">阿里云 · EasyTier</text>
+          <text class="control-label" x="180" y="61" text-anchor="middle">引导入口 · UDP 3478</text>
+          <text class="control-label" x="180" y="78" text-anchor="middle">交换连接地址 · 禁止业务中继</text>
           <text class="control-label" x="97" y="114">两端主动连接</text>
           <text class="meta" x="208" y="135">Windows 宿主机</text>
 
           <text class="name" x="24" y="169">Linux 容器</text>
-          <text class="ip" x="24" y="190">100.64.0.2</text>
+          <text class="ip" x="24" y="190">10.203.0.2</text>
           <text class="meta" x="24" y="208">Agent · 下载</text>
           <text class="name" x="210" y="169">本机客户端</text>
-          <text class="ip" x="210" y="190">100.64.0.1</text>
+          <text class="ip" x="210" y="190">10.203.0.1</text>
           <text class="meta" x="210" y="208">Coordinator · 派单</text>
-          <text class="data-label" x="148" y="278" text-anchor="middle">优先直连，可走 DERP</text>
+          <text class="data-label" x="148" y="278" text-anchor="middle">UDP 直连与 QUIC Proxy</text>
           <text class="meta" x="148" y="297" text-anchor="middle">← 派单　　传文件块 →</text>
           <text class="meta" x="283" y="323" text-anchor="end">本机投递</text>
 
@@ -302,7 +302,7 @@
           <p><strong>实测</strong>　同一台电脑上的 Windows 宿主机和 Linux 容器双向测速成功。容器回传 8 个分块，Windows 落盘 8 MiB，SHA-256 一致。传输时 Windows 端显示 DERP 中继。安卓模拟器已通过系统与 HTTP 检查，三端联合下载和两地真机仍待验证。</p>
         </div>
         <div id="lab" hidden>
-          <p><strong>已脱离 Tailscale 的原型</strong>　Docker 内运行独立的 Node.js control 和 node。节点通过 Linux 内核 WireGuard 互通。此实验与线上 Headscale 分开，虚拟网段为 <code>10.203.0.0/24</code>。</p>
+          <p><strong>已脱离 Tailscale 的原型</strong>　Docker 内运行独立的 Node.js control 和 node。节点通过 Linux 内核 WireGuard 互通。此实验与线上 EasyTier 分开，虚拟网段为 <code>10.203.0.0/24</code>。</p>
           <div class="platforms">
             <div><strong>五节点</strong><p>20 个测速方向，调整链路限速后重新选路。</p></div>
             <div><strong>双 NAT</strong><p>模拟保留 UDP 源端口的网关，双方均未配置入站端口映射。</p></div>
@@ -562,7 +562,7 @@
         <h3>哪些已经跑通</h3>
         <dl>
           <div class="row"><dt>Windows ↔ Linux</dt><dd>用 Windows ZIP 的本机网页启动汇聚机，Linux 容器运行发布包中的协作节点。通过 Windows 的实际 UDP 地址直连，双向测速为 31.5 和 77.8 Mbps。Linux 回传 32 个 1 MiB 文件块，Windows 落盘校验通过。</dd></div>
-          <div class="row"><dt>阿里云引导</dt><dd>已部署独立的 Podman 服务。两台同机 Windows 进程通过 <code>ssh://aliyun</code> 发现彼此，使用 UDP 直连传完 32 MiB。服务器内部 UDP 握手成功，外网到 UDP 11010 的握手尚未成功。SSH 入口要求本机已配置该服务器的登录权限。</dd></div>
+          <div class="row"><dt>阿里云引导</dt><dd>已部署独立的 Podman 服务。两台同机 Windows 进程通过 <code>ssh://aliyun</code> 发现彼此，使用 UDP 直连传完 32 MiB。公网 UDP 3478 映射到容器 UDP 11010。服务器内部握手通过，Windows 与 Linux 从外网访问 3478 尚未握手成功。SSH 入口要求本机已配置该服务器的登录权限。</dd></div>
           <div class="row"><dt>Android 与 macOS</dt><dd>Android 11 x86_64 模拟器内的核心经 QUIC 从 Linux 读取 64 KiB，字节一致。尚无 APK 和安卓真机测速。macOS 已加入 CI，等待运行结果。</dd></div>
           <div class="row"><dt>速度对照</dt><dd>Linux Docker 每档拉取三次 1 MiB，按中位耗时计算，数值依次为普通模式和 QUIC Proxy。未加限速为 156.65 / 175.20 Mbps。每方向 15 ms、限速 20 Mbps 为 3.90 / 15.87 Mbps。每方向 15 ms、丢包 0.5% 为 3.61 / 15.95 Mbps。每方向 40 ms、丢包 1% 为 1.36 / 8.91 Mbps。模拟结果不代表真实公网或端到端写盘速度。</dd></div>
           <div class="row"><dt>直传与中继</dt><dd>Linux 容器使用 EasyTier v2.7.2，无 TUN。A、B 在同一隔离网络通过引导节点发现彼此。直连后停止引导节点，再传输 32 MiB，SHA-256 一致。把两端分到不同网络并关闭自动直连，允许中继时 HTTP 成功，禁止中继时仍能发现对端，HTTP 失败。尚未验证跨公网打洞。</dd></div>
@@ -696,7 +696,7 @@
     <section id="status" aria-labelledby="status-title">
       <h2 id="status-title">实现进度</h2>
       <h3>Headscale 网页入网</h3>
-      <p class="section-intro">阿里云上的 Headscale 提供组网管理。下面的下载实验仍使用项目自带的 <code>control</code>。设备加入 Headscale 后，还要单独配置下载程序。</p>
+      <p class="section-intro">阿里云已停用 Headscale 和 Headplane。以下为自建旧版服务的参考说明。当前部署请看<a href="#program">EasyTier 客户端架构</a>。</p>
       <dl>
         <div class="row"><dt>发起申请</dt><dd>在已安装 Tailscale 的新设备上执行 <code>tailscale up --login-server=https://你的组网域名</code>，保持命令运行。管理页中的“如何让新设备出现在这里？”可以复制当前服务器对应的命令。</dd></div>
         <div class="row"><dt>网页审批</dt><dd>在任意电脑打开该域名下的 <code>/console/</code>。使用管理员 API 密钥登录。页面可见时每 5 秒更新待审批列表。核对设备名和注册链接末 6 位，选择所属用户后允许加入。拒绝只对本次申请生效。也可使用扫码、粘贴链接或一次性入网密钥。</dd></div>
@@ -733,7 +733,7 @@
           '蓝线表示组网。下载程序通过虚拟 IP 通信，直连和中继都能完成测速。实心菱形表示每个 Peer 持有本机的 Sink。',
           'Windows 本机运行下载程序和 Tailscale 服务，向 Headscale 入网。每台设备都有虚拟网卡，底层可直连或中继。'],
         boxes: [
-          ['#status','Headscale','阿里云','设备审批与虚拟 IP','分发成员与访问策略','SSH CA · 扩展服务'],
+          ['#status','Headscale','自备','设备审批与虚拟 IP','分发成员与访问策略','SSH CA · 扩展服务'],
           ['#desktop','tailscaled','Go','同步成员与地址','打洞、保活与重连'],
           ['#desktop','虚拟网卡','Windows','WireGuard 隧道','UDP 直连优先','DERP 中继可用']
         ]

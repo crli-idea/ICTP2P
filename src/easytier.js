@@ -34,7 +34,7 @@ export function meshConfig({ip, seed, udp, secret, port, quic = true, offline = 
   if (typeof secret !== 'string' || secret.length < 24 || secret.length > 256 || /[\s\x00-\x1f\x7f]/.test(secret))
     throw Error('请输入 24 到 256 位组网密钥，不能含空白字符。');
   if (typeof seed !== 'string' || !/^(udp|tcp):\/\/[a-zA-Z0-9.-]+:\d{1,5}$/.test(seed)
-      || !validPort(+new URL(seed).port)) throw Error('引导地址格式应为 udp://主机:端口 或 tcp://主机:端口。');
+      || !validPort(+new URL(seed).port)) throw Error('引导地址示例为 udp://主机:3478、tcp://主机:端口 或 ssh://aliyun。');
   // A network name is visible to the discovery node. Never send it the shared secret.
   const network = 'ictp-' + createHash('sha256').update(secret).digest('hex').slice(0,24);
   return `ipv4 = "${ip}/24"

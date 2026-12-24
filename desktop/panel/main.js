@@ -18,8 +18,11 @@ function note(text,error=false){
 function badge(id,ready,text){$(id).textContent=text;$(id).classList.toggle('ready',!!ready)}
 function render(){
   const {net,options,out,incoming:s,download:d}=state;
-  const cloud=options.origin+'/console/';
-  $('cloud').href=$('webssh').href=cloud;
+  for(const id of ['cloud','webssh']){
+    $(id).hidden=!options.origin;
+    if(options.origin)$(id).href=options.origin+'/console/';
+    else $(id).removeAttribute('href');
+  }
   $('device').textContent=net.name;
   $('owner').textContent=(net.owner?net.owner+'  ·  ':'')+(net.origin||options.origin);
   $('light').classList.toggle('ready',net.online);
@@ -94,7 +97,8 @@ function button(label,fn,cls='primary'){
   return b;
 }
 function actions(...buttons){const row=add('','div');row.className='actions';row.append(...buttons)}
-function link(label,url=state.options.origin+'/console/'){
+function link(label,url=state.options.origin&&state.options.origin+'/console/'){
+  if(!url)return button('设置组网地址',()=>views.network(),'');
   const a=node('a',label+' ↗');a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a;
 }
 const views={
@@ -230,7 +234,7 @@ const views={
     function visibility(){
       const m=mode.value,p=o.profiles[m]||{};
       hint.textContent={
-        easytier:'使用不同虚拟 IP 和相同组网密钥（至少 24 位随机字符）。引导地址可填 udp://主机:11010，已有 SSH 别名可填 ssh://aliyun。业务只走直连。',
+        easytier:'使用不同虚拟 IP 和相同组网密钥（至少 24 位随机字符）。服务器引导地址填 udp://主机:3478，已有 SSH 别名可填 ssh://aliyun。业务只走直连。',
         direct:'两台设备选择彼此能访问的网卡。此模式使用明文 HTTP，仅在可信局域网使用。',
         static:'双方交换公钥和实际 UDP 地址，隧道 IP 互换。仅下载程序使用此隧道，无需独立服务器。',
         managed:'使用独立的 Go Control 分发地址。两台设备使用各自的凭证加入同一组，再直接传文件。',
