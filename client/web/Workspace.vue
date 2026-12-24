@@ -1000,6 +1000,7 @@ onUnmounted(() => {
         </template>
         <template v-else-if="dialog === '软件更新'">
           <strong>当前版本 {{ state.version }}</strong>
+          <p>更新来源 · <a href="https://github.com/crli-idea/ICTP2P/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a></p>
           <template v-if="update?.version">
             <p>
               {{
@@ -1027,8 +1028,8 @@ onUnmounted(() => {
                 class="primary"
                 @click="checkUpdate('downloadUpdate')"
               >
-                下载并校验 Windows 便携包 ·
-                {{ (update.size / 1048576).toFixed(1) }} MB
+                从 GitHub 下载并校验 · Windows x64 ·
+                {{ (update.size / 1048576).toFixed(1) }} MiB
               </button>
               <p v-if="update.error" class="error">{{ update.error }}</p>
             </template>

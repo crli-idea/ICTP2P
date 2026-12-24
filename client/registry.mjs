@@ -211,6 +211,28 @@ export async function control(op, d) {
   else if (op !== "dissolve") throw Error("无效的网络操作");
   return post(op, fields);
 }
+// Release requests are anonymous and independent of the network registry.
+const releases = "https://github.com/crli-idea/ICTP2P/releases";
+async function releaseAsset(path, timeout) {
+  const signal = AbortSignal.timeout(timeout);
+  let url = new URL(`${releases}/${path}`);
+  for (let hop = 0; hop < 5; hop++) {
+    if (
+      url.protocol !== "https:" || url.username || url.password ||
+      !["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"].includes(url.host)
+    ) throw Error("GitHub 更新地址无效。");
+    const r = await fetch(url, { redirect: "manual", signal }).catch(() => {
+      throw Error("无法连接 GitHub Releases，请检查网络后重试。");
+    });
+    if (r.status === 200) return r;
+    await r.body?.cancel();
+    const location = r.headers.get("location");
+    if (![301, 302, 303, 307, 308].includes(r.status) || !location)
+      throw Error(`无法获取 GitHub 发布文件（HTTP ${r.status}）。`);
+    url = new URL(location, url);
+  }
+  throw Error("GitHub 更新地址重定向次数过多。");
+}
 const releaseKey = createPublicKey({
   key: Buffer.from(
     "MCowBQYDK2VwAyEAcPndScurAeF8MV5xei6a+LCPR3gT+yZoHq9mGj32/ZE=",
@@ -231,11 +253,8 @@ async function download(info) {
   await mkdir(dir, { recursive: true });
   const dest = join(dir, info.file),
     tmp = dest + "." + fresh() + ".part";
-  const r = await fetch(base + "/releases/" + info.file, {
-    redirect: "error",
-    signal: AbortSignal.timeout(900000),
-  });
-  if (!r.ok) throw Error("无法下载更新包。");
+  // Pin the version even if a newer release appears after the user checks.
+  const r = await releaseAsset(`download/v${info.version}/${info.file}`, 900000);
   const hash = createHash("sha256");
   const out = await open(tmp, "wx", 0o600);
   try {
@@ -258,11 +277,7 @@ async function download(info) {
 export async function updates(op, current) {
   if (op === "updateStatus" || update.downloading) return update;
   if (op === "checkUpdate") {
-    const r = await fetch(base + "/releases/latest.json", {
-      redirect: "error",
-      signal: AbortSignal.timeout(9000),
-    });
-    if (!r.ok) throw Error("暂时无法获取发布信息。");
+    const r = await releaseAsset("latest/download/latest.json", 20000);
     const { manifest, signature } = await r.json();
     if (
       !verify(

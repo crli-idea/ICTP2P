@@ -1,18 +1,50 @@
 name: Publish Windows portable release
 on:
   push:
-    tags: ['v*.*.*']
+    tags: ['candidate-v*.*.*', 'v*.*.*']
 permissions:
   contents: write
 jobs:
+  candidate:
+    if: startsWith(github.ref_name, 'candidate-v')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build Windows package
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path client/Cargo.toml -Pattern '^version = "(\d+\.\d+\.\d+)"$').Matches[0].Groups[1].Value
+          if ($env:GITHUB_REF_NAME -ne "candidate-v$version") { throw "Unexpected tag" }
+          New-Item -ItemType Directory -Force artifacts/desktop-deps
+          Invoke-WebRequest https://nodejs.org/dist/v24.21.0/win-x64/node.exe -OutFile artifacts/desktop-deps/node.exe
+          Invoke-WebRequest https://raw.githubusercontent.com/nodejs/node/v24.21.0/LICENSE -OutFile artifacts/desktop-deps/LICENSE-Node.txt
+          python desktop/build.py --out "artifacts/ICTP2P-$version-Windows-x64.zip"
+      - name: Stage the ZIP for local verification and signing
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          file="artifacts/ICTP2P-${GITHUB_REF_NAME#candidate-v}-Windows-x64.zip"
+          gh release create "$GITHUB_REF_NAME" "$file" --verify-tag --prerelease \
+            --title "ICTP2P ${GITHUB_REF_NAME#candidate-v} · 待验收" --notes "供发布前验证使用。请从 Latest 下载正式版。"
   release:
+    if: startsWith(github.ref_name, 'v')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: Mirror the exact package recorded in the tagged source
+      - name: Publish the exact GitHub build verified by the publisher
         shell: bash
         run: |
           set -euo pipefail
@@ -22,8 +54,7 @@ jobs:
           version=$(jq -er .version manifest.json)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "v$version" == "$GITHUB_REF_NAME" ]]
           file="ICTP2P-$version-Windows-x64.zip"
-          curl --fail --retry 3 --retry-all-errors --max-time 900 \
-            "https://et.1663543.xyz/ictp/releases/$file" --output "$file"
+          gh release download "candidate-v$version" --pattern "$file"
           sha=$(jq -er .sha256 manifest.json)
           [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
           echo "$sha  $file" | sha256sum -c -
