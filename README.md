@@ -11,7 +11,7 @@ Windows 解压 ZIP，双击 `ICTP2P.exe`，打开「分布式下载」并选「E
 选择引导地址时按网络条件填写。
 
 * 同一局域网可以直接填 `udp://汇聚机实际IPv4:11010`，汇聚机和其他节点均可填写此地址。机器之间需要能访问对应 UDP 端口。
-* 独立引导节点填 `udp://服务器域名:3478`，云安全组和主机防火墙需要允许客户端访问 UDP 3478。此端口运行 EasyTier 引导协议。客户端本机监听端口仍为 UDP 11010。
+* 独立引导节点填 `wss://all.1663543.xyz/ictp/seed`，通过 Nginx 复用 HTTPS 的 TCP 443。客户端校验服务器证书。引导服务器无需公网 UDP 入站。两台设备仍各自使用 UDP 打洞和直传，默认本机端口是 11010。旧配置需要手动改引导地址。
 * 已有服务器免交互 SSH 登录的设备可填 `ssh://aliyun`，其中 `aliyun` 是本机 OpenSSH 别名。首次使用前核对服务器主机密钥。本地 SSH 仅连接引导服务的回环 TCP 11010。其他设备无需共享个人 SSH 私钥，可使用可达的 UDP 地址。引导断线后已建立的直连可继续，SSH 引导重连需重启下载节点。
 
 Linux 解压后在 `ICTP2P` 目录设置环境变量 `ICTP_ET_SECRET` 和 `ICTP_TOKEN`。前者为至少 24 位的随机组网密钥，后者为下载令牌。以 Windows 汇聚机实际地址 `192.168.1.10` 为例。
@@ -23,7 +23,7 @@ node src/cli.js agent --mode easytier --mesh-ip 10.203.0.2 --seed udp://192.168.
 Linux 也可作汇聚机。省略 `ICTP_TOKEN` 时首次启动会生成下载令牌。浏览器使用终端输出的 `Open` 地址。
 
 ```bash
-node src/cli.js coordinator --mode easytier --mesh-ip 10.203.0.1 --seed ssh://aliyun
+node src/cli.js coordinator --mode easytier --mesh-ip 10.203.0.1 --seed wss://all.1663543.xyz/ictp/seed
 ```
 
 EasyTier 默认启用 QUIC Proxy，可在面板取消勾选或传 `--no-quic`。从源站下载使用正常网络。节点间由发送方通知下一跳，下一跳用一次性编号拉取数据，逐块校验后确认。下载调度器仍可选择其他协作设备转发分块。引导节点禁用业务中继，无法建立直连时等待恢复。组网密钥保存在本次进程的受限临时配置中，正常停止时删除。下载令牌和任务状态保存在数据目录。只向可信成员分发这些凭据。
@@ -39,7 +39,9 @@ EasyTier 默认启用 QUIC Proxy，可在面板取消勾选或传 `--no-quic`。
 | `npm run test:easytier:speed` | 需要 `ictp2p-node:mesh` 镜像中的 tc。四档网络条件，原始结果写到 `artifacts/easytier-speed.json` |
 | `npm run test:easytier:android` | 启动下文 Android 实验环境后，使用同一镜像和模拟器测试用户态核心、QUIC 和 HTTP Range。未包含独立 APK |
 
-在启用用户级 systemd 和 rootless Podman 的 Linux x64 服务器上，运行 `python deploy/easytier/publish.py aliyun` 通过本机 SSH 别名部署或更新 `ictp-seed`。Podman 将公网 UDP 3478 映射到容器 UDP 11010，TCP 11010 仅绑定服务器回环地址，容器内管理端口不发布。用 `systemctl --user status ictp-seed` 查看服务，`systemctl --user disable --now ictp-seed` 停用。服务器使用独立生成的网络密钥，不保存客户端组网密钥或 SSH CA。
+在启用用户级 systemd 和 rootless Podman 的 Linux x64 服务器上，运行 `python deploy/easytier/publish.py aliyun` 通过本机 SSH 别名部署或更新 `ictp-seed`。Podman 仅绑定回环 TCP 11011（WebSocket）和 TCP 11010（SSH 备用入口）。容器内管理端口不发布。服务器使用独立生成的网络密钥，不保存客户端组网密钥或 SSH CA。
+
+首次接入当前站点，执行 `ssh -t aliyun "bash ~/.local/share/ictp-seed/enable-https.sh"`。脚本向 `all.1663543.xyz` 的 TLS 配置增加精确路径 `/ictp/seed`，备份并检查配置，重载后验证证书、首页和 WebSocket 升级，失败时恢复。其他站点将 [seed.nginx](deploy/easytier/seed.nginx) 放在已有 HTTPS `server` 中，按域名修改客户端地址。普通浏览器直接访问此路径返回 426。用 `systemctl --user status ictp-seed` 查看服务，`systemctl --user disable --now ictp-seed` 停用。
 
 ## WireGuard 组网现状
 

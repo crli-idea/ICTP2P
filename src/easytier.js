@@ -1,5 +1,7 @@
 import {execFile, spawn} from 'node:child_process';
 import {createServer,connect} from 'node:net';
+import {createServer as httpServer} from 'node:http';
+import {request as httpsRequest} from 'node:https';
 import {createHash} from 'node:crypto';
 import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -29,12 +31,15 @@ export function validateMeshTarget(url) {
   return dst;
 }
 
-export function meshConfig({ip, seed, udp, secret, port, quic = true, offline = false}) {
+export function meshConfig({ip, seed, udp, secret, port, quic = true, offline = false}, wsPort) {
   if (!isMeshIP(ip) || !validPort(udp) || !validPort(port)) throw Error('请检查虚拟 IP、UDP 和业务端口。');
   if (typeof secret !== 'string' || secret.length < 24 || secret.length > 256 || /[\s\x00-\x1f\x7f]/.test(secret))
     throw Error('请输入 24 到 256 位组网密钥，不能含空白字符。');
-  if (typeof seed !== 'string' || !/^(udp|tcp):\/\/[a-zA-Z0-9.-]+:\d{1,5}$/.test(seed)
-      || !validPort(+new URL(seed).port)) throw Error('引导地址示例为 udp://主机:3478、tcp://主机:端口 或 ssh://aliyun。');
+  if (wsPort) {
+    if (!validPort(wsPort)) throw Error('本地 WebSocket 端口无效。');
+    seed=`ws://${loopback}:${wsPort}/ictp/seed`;
+  } else if (typeof seed !== 'string' || !/^(udp|tcp):\/\/[a-zA-Z0-9.-]+:\d{1,5}$/.test(seed)
+      || !validPort(+new URL(seed).port)) throw Error('引导地址示例为 wss://主机/ictp/seed、udp://主机:端口 或 ssh://aliyun。');
   // A network name is visible to the discovery node. Never send it the shared secret.
   const network = 'ictp-' + createHash('sha256').update(secret).digest('hex').slice(0,24);
   return `ipv4 = "${ip}/24"
@@ -59,6 +64,53 @@ relay_network_whitelist = ""
 enable_quic_proxy = ${!!quic}
 disable_quic_input = ${!quic}
 `;
+}
+
+// EasyTier 2.7.2's own WSS connector skips certificate verification. Terminate
+// TLS in Node, validate the remote certificate, and only bridge this WS route.
+async function secureDiscovery(seed) {
+  if (!/^wss:\/\/[a-zA-Z0-9.-]+(?::\d{1,5})?\/ictp\/seed$/.test(seed))
+    throw Error('WSS 引导地址应为 wss://主机/ictp/seed。');
+  const target=new URL(seed);
+  if (target.port && !validPort(+target.port)) throw Error('WSS 引导端口无效。');
+  target.protocol='https:';
+  const sockets=new Set();
+  const server=httpServer((req,res)=>{ res.writeHead(404);res.end(); });
+  server.on('upgrade',(req,local,head)=>{
+    const key=req.headers['sec-websocket-key'];
+    if (req.method!=='GET'||req.url!=='/ictp/seed'||req.headers.upgrade?.toLowerCase()!=='websocket'
+        ||req.headers.origin||!key||sockets.size>=8) return local.destroy();
+    sockets.add(local);
+    const upstream=httpsRequest(target,{agent:false,rejectUnauthorized:true,headers:{
+      Connection:'Upgrade', Upgrade:'websocket','Sec-WebSocket-Version':'13','Sec-WebSocket-Key':key,
+    }});
+    const timer=setTimeout(()=>upstream.destroy(),10000);
+    local.on('error',()=>local.destroy());
+    local.once('close',()=>{clearTimeout(timer);sockets.delete(local);upstream.destroy()});
+    upstream.on('error',()=>local.destroy());
+    upstream.on('response',res=>{res.destroy();local.destroy()});
+    upstream.on('upgrade',(res,remote,initial)=>{
+      clearTimeout(timer);
+      const accept=res.headers['sec-websocket-accept'];
+      if(local.destroyed || res.statusCode!==101 || !accept) {
+        remote.destroy();local.destroy();return;
+      }
+      local.once('close',()=>remote.destroy());
+      remote.on('error',()=>local.destroy());
+      remote.once('close',()=>local.destroy());
+      local.write(`HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+      if(initial.length)local.write(initial);
+      if(head.length)remote.write(head);
+      local.pipe(remote).pipe(local);
+    });
+    upstream.end();
+  });
+  await new Promise((ok,fail)=>server.once('error',fail).listen(0,loopback,ok));
+  return {port:server.address().port,close(){
+    server.close();
+    server.closeAllConnections();
+    for(const socket of sockets)socket.destroy();
+  }};
 }
 
 // Optional SSH transport for discovery only. SSH uses the user's existing
@@ -93,17 +145,18 @@ export async function startEasyTier(options, settings) {
   const rpc = `${loopback}:${await localPort()}`;
   const sshAlias = /^ssh:\/\/([a-zA-Z0-9][a-zA-Z0-9_.-]{0,79})$/.exec(settings.seed)?.[1];
   const sshPort = sshAlias ? await localPort() : undefined;
-  const config = meshConfig({...settings,port,seed:sshAlias?`tcp://${loopback}:${sshPort}`:settings.seed});
   // Runtime port-forward changes require a writable, file-only network config.
   const dir = await mkdtemp(join(tmpdir(),'ictp-mesh-'));
   const file = join(dir,'network.toml');
   const clean = () => rm(dir,{recursive:true,force:true,maxRetries:3});
-  let ssh;
+  let ssh,ws;
   try {
+    if(typeof settings.seed==='string' && settings.seed.startsWith('wss://'))ws=await secureDiscovery(settings.seed);
+    const config = meshConfig({...settings,port,seed:sshAlias?`tcp://${loopback}:${sshPort}`:settings.seed},ws?.port);
     await writeFile(file,config,{mode:0o600,flag:'wx'});
     if (sshAlias) ssh=await forwardDiscovery(sshAlias,sshPort);
   }
-  catch(error) { await clean(); throw error; }
+  catch(error) { ws?.close();await clean(); throw error; }
   const args = ['--rpc-portal',rpc,'--disable-env-parsing','--config-file',file];
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(ET_|ICTP_)/i.test(key)));
   const core = spawn(join(binDir,program('easytier-core')),args,{
@@ -114,7 +167,7 @@ export async function startEasyTier(options, settings) {
     core.once('error', () => { dead = true; resolve(); });
     core.once('close', () => { dead = true; resolve(); });
   });
-  const terminate = () => { if (!dead) core.kill(); ssh?.kill(); };
+  const terminate = () => { if (!dead) core.kill(); ssh?.kill();ws?.close(); };
   process.once('exit',terminate);
   async function stop() {
     process.off('exit',terminate);

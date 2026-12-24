@@ -234,7 +234,7 @@ const views={
     function visibility(){
       const m=mode.value,p=o.profiles[m]||{};
       hint.textContent={
-        easytier:'使用不同虚拟 IP 和相同组网密钥（至少 24 位随机字符）。服务器引导地址填 udp://主机:3478，已有 SSH 别名可填 ssh://aliyun。业务只走直连。',
+        easytier:'使用不同虚拟 IP 和相同组网密钥（至少 24 位随机字符）。WSS 引导复用 HTTPS 443，已有 SSH 别名可填 ssh://aliyun。业务只走直连。',
         direct:'两台设备选择彼此能访问的网卡。此模式使用明文 HTTP，仅在可信局域网使用。',
         static:'双方交换公钥和实际 UDP 地址，隧道 IP 互换。仅下载程序使用此隧道，无需独立服务器。',
         managed:'使用独立的 Go Control 分发地址。两台设备使用各自的凭证加入同一组，再直接传文件。',
@@ -245,7 +245,7 @@ const views={
       udp.parentElement.hidden=!['static','managed','easytier'].includes(m);udp.value=p.udp||(m==='easytier'?11010:51820);
       for(const field of [seed,meshSecret,quic])field.parentElement.hidden=m!=='easytier';
       generate.hidden=m!=='easytier';
-      seed.value=p.seed||'ssh://aliyun';
+      seed.value=p.seed||'wss://all.1663543.xyz/ictp/seed';
       meshSecret.value='';quic.checked=p.quic!==false;
       pub.hidden=m!=='static';
       for(const field of [ip,peerIP,peerKey,endpoint])field.parentElement.hidden=pub.hidden;

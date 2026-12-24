@@ -18,6 +18,8 @@ with tempfile.TemporaryDirectory() as tmp:
     install('linux-x86_64', root)
     files = {'image/easytier-core': root / 'easytier-core',
              'image/Containerfile': here / 'Containerfile',
+             'seed.nginx': here / 'seed.nginx',
+             'enable-https.sh': here / 'enable-https.sh',
              'ictp-seed.service': here / 'ictp-seed.service',
              'install.sh': here / 'install.sh'}
     checksum = root / 'SHA256SUMS'

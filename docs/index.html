@@ -202,7 +202,7 @@
           <path class="file" d="M873 265V308" marker-end="url(#d-file)"/>
 
           <text class="name" x="520" y="55" text-anchor="middle">阿里云 · EasyTier</text>
-          <text class="control-label" x="520" y="79" text-anchor="middle">引导入口 · UDP 3478</text>
+          <text class="control-label" x="520" y="79" text-anchor="middle">WSS 引导 · TCP 443</text>
           <text class="control-label" x="520" y="100" text-anchor="middle">交换连接地址 · 禁止业务中继</text>
           <text class="control-label" x="255" y="59" text-anchor="middle">发现对端</text>
           <text class="control-label" x="769" y="59" text-anchor="middle">发现对端</text>
@@ -248,7 +248,7 @@
           <path class="file" d="M27 341V220" marker-end="url(#m-file)"/>
 
           <text class="name" x="180" y="42" text-anchor="middle">阿里云 · EasyTier</text>
-          <text class="control-label" x="180" y="61" text-anchor="middle">引导入口 · UDP 3478</text>
+          <text class="control-label" x="180" y="61" text-anchor="middle">WSS 引导 · TCP 443</text>
           <text class="control-label" x="180" y="78" text-anchor="middle">交换连接地址 · 禁止业务中继</text>
           <text class="control-label" x="97" y="114">两端主动连接</text>
           <text class="meta" x="208" y="135">Windows 宿主机</text>
@@ -562,7 +562,7 @@
         <h3>哪些已经跑通</h3>
         <dl>
           <div class="row"><dt>Windows ↔ Linux</dt><dd>用 Windows ZIP 的本机网页启动汇聚机，Linux 容器运行发布包中的协作节点。通过 Windows 的实际 UDP 地址直连，双向测速为 31.5 和 77.8 Mbps。Linux 回传 32 个 1 MiB 文件块，Windows 落盘校验通过。</dd></div>
-          <div class="row"><dt>阿里云引导</dt><dd>已部署独立的 Podman 服务。两台同机 Windows 进程通过 <code>ssh://aliyun</code> 发现彼此，使用 UDP 直连传完 32 MiB。公网 UDP 3478 映射到容器 UDP 11010。服务器内部握手通过，Windows 与 Linux 从外网访问 3478 尚未握手成功。SSH 入口要求本机已配置该服务器的登录权限。</dd></div>
+          <div class="row"><dt>阿里云引导</dt><dd>在 Nginx 启用 <code>wss://all.1663543.xyz/ictp/seed</code> 后，客户端通过 TCP 443 发现对端。服务器无需开放 UDP 3478。通过阿里云临时 Nginx 实例验证了 WSS 引导，两台同机 Windows 进程使用 UDP 直连传完 32 MiB。备用入口 <code>ssh://aliyun</code> 要求本机已有服务器登录权限。</dd></div>
           <div class="row"><dt>Android 与 macOS</dt><dd>Android 11 x86_64 模拟器内的核心经 QUIC 从 Linux 读取 64 KiB，字节一致。尚无 APK 和安卓真机测速。macOS 已加入 CI，等待运行结果。</dd></div>
           <div class="row"><dt>速度对照</dt><dd>Linux Docker 每档拉取三次 1 MiB，按中位耗时计算，数值依次为普通模式和 QUIC Proxy。未加限速为 156.65 / 175.20 Mbps。每方向 15 ms、限速 20 Mbps 为 3.90 / 15.87 Mbps。每方向 15 ms、丢包 0.5% 为 3.61 / 15.95 Mbps。每方向 40 ms、丢包 1% 为 1.36 / 8.91 Mbps。模拟结果不代表真实公网或端到端写盘速度。</dd></div>
           <div class="row"><dt>直传与中继</dt><dd>Linux 容器使用 EasyTier v2.7.2，无 TUN。A、B 在同一隔离网络通过引导节点发现彼此。直连后停止引导节点，再传输 32 MiB，SHA-256 一致。把两端分到不同网络并关闭自动直连，允许中继时 HTTP 成功，禁止中继时仍能发现对端，HTTP 失败。尚未验证跨公网打洞。</dd></div>
