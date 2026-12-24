@@ -32,7 +32,9 @@
 
 ## EasyTier 直连与 QUIC
 
-[下载 Windows x64 便携包](https://et.1663543.xyz/ictp/releases/ICTP2P-0.3.1-Windows-x64.zip)。解压 ZIP，双击 `ICTP2P.exe`。首次使用选「创建网络」，再用「邀请设备」生成二维码或链接。另一端扫码、选图或粘贴链接，邀请方核对指纹后确认。邀请限用一次，5 分钟过期。默认使用 EasyTier 用户态网络，无需安装 Tailscale 或登录管理后台。首次升级先从托盘退出旧程序。0.3.0 起可在「检查更新」下载并校验新包，退出后解压到新目录运行。
+从 [GitHub Releases](https://github.com/crli-idea/ICTP2P/releases/latest) 下载 `ICTP2P-版本号-Windows-x64.zip`，解压后双击 `ICTP2P.exe`。首次使用选「创建网络」，再用「邀请设备」生成二维码或链接。另一端扫码、选图或粘贴链接，邀请方核对指纹后确认。邀请限用一次，5 分钟过期。默认使用 EasyTier 用户态网络，无需安装 Tailscale 或登录管理后台。
+
+0.3.2 起，「检查更新」直接访问 GitHub Releases。客户端验证版本清单的签名，再按版本标签下载并核对文件长度和 SHA-256。下载完成后从托盘退出旧程序，解压到新目录运行。组网服务地址只影响组网，无法连接 GitHub 时请检查网络后重试。
 
 左侧切换网络，其他网络继续运行。协调服务按网络分配 `10.203.1.0/24` 至 `10.203.254.0/24`，默认每台设备最多加入 12 个网络，每个网络最多 64 台设备。服务端保存设备证书、成员关系和逐设备加密的组网密钥。重启时需连接协调服务。在线客户端每 5 秒同步一次，移除成员后会轮换密钥，尚未同步的旧连接可能短暂继续。插件按网络恢复，授权按成员身份保存，重新入网需重新授权。可通过「手动配置」继续使用 0.2 版密钥和名片。
 
@@ -106,7 +108,11 @@ node scripts/invite-lab.mjs artifacts/package-test/ICTP2P/app
 node scripts/plugin-lab.mjs artifacts/package-test/ICTP2P/app --ssh
 ```
 
-发布时先更新 `client/Cargo.toml` 和 `Cargo.lock` 中的版本并重新构建、验证。使用 `node deploy/registry/release.mjs aliyun "本版更新内容"` 签名并上传，再将 `deploy/registry/latest.json` 与代码一起提交，推送对应的 `vX.Y.Z` 标签。GitHub Actions 从下载站取回 ZIP，核对该标签记录的 SHA-256 后创建 Release。签名私钥由发布人保管，默认路径为 `%LOCALAPPDATA%\ICTP2P-release\signing.pem`，可通过 `ICTP_RELEASE_KEY` 指定位置。
+Windows 正式版由 [GitHub Actions](.github/workflows/windows-release.yml) 构建和发布。发布人只在本机签名，私钥默认路径为 `%LOCALAPPDATA%\ICTP2P-release\signing.pem`，可通过 `ICTP_RELEASE_KEY` 指定位置。
+
+1. 更新 `client/Cargo.toml`、`client/Cargo.lock` 和 `client/使用说明.txt`，提交后推送 `candidate-vX.Y.Z` 标签。Windows 构建完成后会生成 GitHub 预发布版。
+2. 从该预发布版下载 `ICTP2P-X.Y.Z-Windows-x64.zip` 到 `artifacts`，保留原文件名。解压到独立目录，检查客户端版本，按[开发指南](DEVELOPMENT.md)验收。
+3. 运行 `node deploy/registry/release.mjs "本版更新内容"`，提交签名清单 `deploy/registry/latest.json`，推送正式标签 `vX.Y.Z`。工作流从预发布版取回同一份 ZIP，匹配清单中的 SHA-256 后将安装包和签名清单一起发布。
 
 ## 旧版 WireGuard 组网与下载实验
 
@@ -177,7 +183,7 @@ Iroh SSH 实验可单独运行，需要 Docker Linux x64、Node.js 和 curl。�
 
 ```powershell
 docker build -t ictp-xrdp:lab scripts/xrdp-lab
-node scripts/plugin-lab.mjs artifacts/release-0.3.1/ICTP2P/app --browser --desktop
+node scripts/plugin-lab.mjs artifacts/package-test/ICTP2P/app --browser --desktop
 ```
 
 Windows 虚拟机和安卓模拟器已停用，两个 Compose 文件均关闭自动重启。保留 `windows-data` 和 `android-data` 数据卷。

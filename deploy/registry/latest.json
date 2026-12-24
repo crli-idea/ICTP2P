@@ -1,4 +1,4 @@
 {
-  "manifest": "{\"version\":\"0.3.1\",\"sha256\":\"8ef6e34e2a7b2b7f0aa8bd409fe7925992ca3de37939bc170a265bff070a363b\",\"size\":55986497,\"notes\":\"新增浏览器 SSH 密码登录、CA 信任检查和终端缩放，支持浏览器内远程桌面登录与键鼠操作。管理员可在设备列表与网络之间双向查询。已在 Windows 本机 Chrome 和 Linux 容器的 OpenSSH、xrdp 上验证。\"}",
-  "signature": "8l4aNmgHwU4NyTPGlgLTEiofM-9C_lub5NFMooSjoqlOq6sAtlCKSpzYigNw9drPCAJF6Q6yEqxZPbIBc39HBQ"
+  "manifest": "{\"version\":\"0.3.2\",\"sha256\":\"7c7286627445477b7df98758100cf0ca17a11ba5a023571f9adc67e05cfae49e\",\"size\":55991894,\"notes\":\"Windows 客户端改从 GitHub Releases 检查并下载更新，更新窗口显示来源。客户端验证发布签名、文件长度及 SHA-256。组网服务地址与软件更新相互独立。\"}",
+  "signature": "pyV41LSUTL3fmIe4w1rDjBIQy2i-LJHVN-onrIt6-oF72543pkSQMQGu0N-DOSAVZyowpfVMKu2Ou67OxJUxDQ"
 }

@@ -312,6 +312,11 @@
               <g text-anchor="middle">
                 <text class="wire-label" x="520" y="430">两端使用同一套程序</text>
                 <text class="wire-label" x="520" y="452">角色可互换</text>
+                <rect class="class-box" x="403" y="556" width="234" height="88" rx="8"/>
+                <text class="class-name" x="520" y="588">GitHub Releases</text>
+                <text class="wire-label" x="520" y="618">签名清单 · Windows 更新包</text>
+                <path class="connector" d="M403 600H386" marker-end="url(#class-call)"/>
+                <path class="connector" d="M637 600H654" marker-end="url(#class-call)"/>
               </g>
             </g>
             <g id="download-view">
@@ -463,6 +468,7 @@
         <h3 id="web-status">Web 应用的目标与现状</h3>
         <dl>
           <div class="row"><dt>服务端管理</dt><dd>管理员应能在网络中看成员，也能从一台设备反查所属网络。<a href="https://et.1663543.xyz/#/h">管理首页</a>提供扫码组网摘要。<a href="https://et.1663543.xyz/#/h/deviceList">设备列表</a>与<a href="https://et.1663543.xyz/#/h/networks">网络列表</a>支持双向查询。最近同步只表明客户端联系过服务器。</dd></div>
+          <div class="row"><dt>软件更新</dt><dd>0.3.2 起两端独立从 <a href="https://github.com/crli-idea/ICTP2P/releases/latest">GitHub Releases</a> 获取签名清单和 Windows 安装包。客户端验证签名、文件长度和 SHA-256，更新流量不经过组网服务器。</dd></div>
           <div class="row"><dt>Web SSH</dt><dd>用户应在浏览器里登录、操作终端并结束会话。Windows 0.3.1 支持密码和 CA 登录。目标端需开启 SSH 插件并授权。使用 CA 时，系统 sshd 还需要信任签发公钥。</dd></div>
           <div class="row"><dt>Web 远程桌面</dt><dd>0.3.1 通过 IronRDP 连接目标设备已有的 RDP 服务。已用 Windows 本机 Chrome 连接 Linux 容器中的 xrdp，点击登录、在图形终端中创建文件，撤权后断开。Windows 作为远程桌面目标仍待验证。</dd></div>
           <div class="row"><dt>应用开发</dt><dd>插件负责自己的 Web 界面、状态和错误提示。宿主负责网络、身份、授权与会话生命周期。<a href="../DEVELOPMENT.md">查看验收场景和代码入口</a></dd></div>
