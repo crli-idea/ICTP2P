@@ -72,6 +72,7 @@ const pages = [
   ["sessions", "当前连接", Cable],
 ] as const;
 const icons: any = {
+  "native-ssh": TerminalSquare,
   ssh: TerminalSquare,
   http: Globe,
   rdp: Monitor,
@@ -80,6 +81,7 @@ const icons: any = {
   download: Download,
 };
 const desc: any = {
+  "native-ssh": "设备授权后直接打开终端，自动签发 SSH 证书",
   ssh: "通过 OpenSSH 登录终端",
   http: "在浏览器打开指定网站",
   rdp: "在浏览器中登录远程桌面",
@@ -361,7 +363,13 @@ function grant(id: string) {
   show("设备授权");
 }
 function toggleGrant(id: string, enabled: boolean) {
-  if (enabled) grants.value[id] = id === "ca" ? "" : "allow";
+  if (enabled)
+    grants.value[id] =
+      id === "native-ssh"
+        ? state.value.self.account
+        : id === "ca"
+          ? ""
+          : "allow";
   else {
     delete grants.value[id];
     if (id === "ssh") delete grants.value.ca;
@@ -390,7 +398,7 @@ function openService(plugin: string) {
     const s = await api("open", {
       id: device.value,
       plugin,
-      account: username.value,
+      account: plugin === "native-ssh" ? remote.value[plugin] : username.value,
       certificate: useCA.value,
     });
     await refresh();
@@ -406,7 +414,7 @@ async function present(s: any) {
   result.value = s;
   if (s.plugin === "rdp") {
     show("浏览器远程桌面");
-  } else if (s.plugin === "ssh") {
+  } else if (s.plugin === "ssh" || s.plugin === "native-ssh") {
     show("浏览器终端");
     await nextTick();
     term = new Terminal({
@@ -793,8 +801,8 @@ onUnmounted(() => {
             以下插件已随客户端安装，按需开启。更新客户端时会一并更新。
           </p>
           <p class="error" v-if="peer && sshPending">
-            目标设备已授权 SSH，但未启动 SSH 插件。请在目标设备的插件中心开启
-            SSH 终端。
+            目标设备尚未开启已授权的系统 OpenSSH
+            插件。要免配置连接，请对方单独开启并授权「内置 SSH」。
           </p>
           <p
             class="error"
@@ -804,8 +812,10 @@ onUnmounted(() => {
               !localSsh?.active
             "
           >
-            本机已开启 CA，尚未开启 SSH。<button @click="configure(localSsh)">
-              配置 SSH 终端
+            本机已开启系统 OpenSSH CA，尚未开启系统 OpenSSH。<button
+              @click="configure(localSsh)"
+            >
+              配置系统 OpenSSH
             </button>
           </p>
           <div class="cards">
@@ -910,8 +920,10 @@ onUnmounted(() => {
           <div v-for="s in state.sessions" class="line">
             <component :is="icons[s.plugin]" /><strong
               >{{ state.peers[s.id]?.name }} · {{ labels[s.plugin] }}</strong
-            ><code>127.0.0.1:{{ s.port }}</code
-            ><button @click="present(s)">打开</button
+            ><code v-if="s.plugin === 'native-ssh'"
+              >{{ s.account }} · 内置证书</code
+            ><code v-else>127.0.0.1:{{ s.port }}</code
+            ><button v-if="!s.attached" @click="present(s)">打开</button
             ><button @click="act('close', { session: s.session })">断开</button>
           </div>
           <p v-if="!state.sessions.length" class="empty">
@@ -1000,7 +1012,15 @@ onUnmounted(() => {
         </template>
         <template v-else-if="dialog === '软件更新'">
           <strong>当前版本 {{ state.version }}</strong>
-          <p>更新来源 · <a href="https://github.com/crli-idea/ICTP2P/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a></p>
+          <p>
+            更新来源 ·
+            <a
+              href="https://github.com/crli-idea/ICTP2P/releases"
+              target="_blank"
+              rel="noopener noreferrer"
+              >GitHub Releases</a
+            >
+          </p>
           <template v-if="update?.version">
             <p>
               {{
@@ -1106,15 +1126,24 @@ onUnmounted(() => {
               ><input
                 type="checkbox"
                 :checked="p.id in grants"
+                :disabled="p.id === 'native-ssh' && !state.self.account"
                 @change="
                   toggleGrant(p.id, ($event.target as HTMLInputElement).checked)
                 "
               />{{ p.name }} · {{ p.action }}</label
-            ><label v-if="p.id === 'ca' && 'ca' in grants"
+            >
+            <p v-if="p.id === 'native-ssh' && 'native-ssh' in grants">
+              允许 {{ peer.name }} 以本机账号
+              {{
+                state.self.account
+              }}
+              运行命令、读写该账号可访问的文件。连接时自动验证设备并签发证书。
+            </p>
+            <label v-if="p.id === 'ca' && 'ca' in grants"
               >允许签证的本机账号<input v-model.trim="grants.ca"
             /></label>
           </div>
-          <p>登录仍由系统验证。账号限制仅适用于本机 CA 签发的证书。</p>
+          <p>系统 OpenSSH 单独验证登录账号和密码或证书。</p>
           <button
             class="primary"
             @click="act('grant', { id: device, grants }, '已更新授权')"
@@ -1209,7 +1238,11 @@ onUnmounted(() => {
           </button></template
         >
         <template v-else-if="dialog === '浏览器终端'"
-          ><div ref="terminal" class="terminalBox"></div>
+          ><p v-if="result.plugin === 'native-ssh'">
+            {{ result.account }} @ {{ state.peers[result.id]?.name }} · 内置 SSH
+            · 临时证书认证
+          </p>
+          <div ref="terminal" class="terminalBox"></div>
           <button @click="close">结束连接</button></template
         >
         <template v-else-if="dialog === '浏览器远程桌面'">
@@ -1252,6 +1285,7 @@ onUnmounted(() => {
             {{
               (
                 {
+                  "native-ssh": `授权设备可以直接使用本机 ${state.self.account || ""} 账号的终端。每次连接自动签发 5 分钟 SSH 证书，无需配置系统 OpenSSH 或 22 端口。撤销授权会断开会话。`,
                   ssh: "将获准设备连接到本机 OpenSSH 服务（22）。",
                   rdp: "共享本机已有的 RDP 服务。访问端使用浏览器连接，目标系统验证登录账号。",
                   ca: "仅允许已配对且获授权的设备申请指定账号的证书。请在本机 sshd 配置中信任此 CA 公钥后使用。",
@@ -1285,7 +1319,7 @@ onUnmounted(() => {
                 复制 CA 公钥
               </button>
               <p v-if="!localSsh?.active">
-                本机 SSH 插件未启动，无法接收终端连接。
+                系统 OpenSSH 插件未启动，此 CA 仅用于系统 OpenSSH。
               </p>
               <p v-if="!caAccounts.length">
                 请先在访问权限中选择设备并授权登录账号。

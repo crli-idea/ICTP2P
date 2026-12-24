@@ -35,14 +35,26 @@ async fn terminal(socket: &mut WebSocket, app: App) -> Result<()> {
     let msg: serde_json::Value = serde_json::from_str(&first)?;
     ensure!(msg["token"] == app.token, "本机身份无效");
     let app = crate::groups::select(&app, &msg).await?;
-    let (session, stop) = app
-        .host
-        .lock()
-        .await
-        .sessions
-        .get(msg["session"].as_str().unwrap_or_default())
-        .cloned()
-        .context("会话已关闭")?;
+    let (session, stop) = {
+        let mut host = app.host.lock().await;
+        let entry = host
+            .sessions
+            .get_mut(msg["session"].as_str().unwrap_or_default())
+            .context("会话已关闭")?;
+        if entry.0["plugin"] == "native-ssh" {
+            ensure!(entry.0["attached"] != true, "终端已经打开");
+            entry.0["attached"] = serde_json::json!(true);
+        }
+        entry.clone()
+    };
+    if session["plugin"] == "native-ssh" {
+        let _cleanup = stop.clone().drop_guard();
+        return tokio::select! {
+            biased;
+            _=stop.cancelled()=>Ok(()),
+            r=plugins::native_ssh::connect(&app,socket,&session,&msg)=>r,
+        };
+    }
     ensure!(session["plugin"] == "ssh", "需要 SSH 连接");
     let alias = format!("ictp-{}", session["id"].as_str().unwrap());
     let use_pty = cfg!(windows) && msg["pty"] == true;

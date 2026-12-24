@@ -1,0 +1,6 @@
+{
+  "id": "native-ssh",
+  "version": "0.3.3",
+  "runtime": "rust",
+  "permission": "ssh.interactive"
+}

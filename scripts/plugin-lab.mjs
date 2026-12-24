@@ -8,7 +8,10 @@ import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
-const cwd = resolve(process.argv.slice(2).find(arg => !arg.startsWith("--")) || "artifacts/web-test/ICTP2P/app");
+const cwd = resolve(
+  process.argv.slice(2).find((arg) => !arg.startsWith("--")) ||
+    "artifacts/web-test/ICTP2P/app",
+);
 const dir = await mkdtemp(join(tmpdir(), "ictp-plugin-"));
 const secret = randomBytes(32).toString("hex");
 const host =
@@ -108,6 +111,7 @@ async function device(i) {
     "ca",
     "download",
     "http",
+    "native-ssh",
     "rdp",
     "ssh",
   ]);
@@ -162,6 +166,35 @@ try {
   await b("grant", { id: A.id, grants: {} });
   await assert.rejects(open("agent"));
   console.log("Independent stop and revocation passed");
+  if (process.argv.includes("--native-ssh")) {
+    const plugin = "native-ssh";
+    assert.ok(B.account);
+    await b("enable", { plugin });
+    await assert.rejects(open(plugin));
+    await b("grant", { id: A.id, grants: { ssh: "allow" } });
+    await assert.rejects(open(plugin));
+    await assert.rejects(
+      b("grant", { id: A.id, grants: { [plugin]: "other-" + B.account } }),
+    );
+    await b("grant", { id: A.id, grants: { [plugin]: B.account } });
+    assert.equal((await open("list")).services[plugin], B.account);
+    await assert.rejects(
+      a("open", { id: B.id, plugin, account: "other-" + B.account }),
+    );
+    const { verifyNativeSSH } = await import("./web-sessions.mjs");
+    await verifyNativeSSH(a.panel, B.account, async () => {
+      const session = (await a("state")).sessions.find(
+        (s) => s.plugin === plugin,
+      );
+      assert.ok(session?.attached && !session.port && !session.key);
+      await b("grant", { id: A.id, grants: {} });
+    });
+    await assert.rejects(open(plugin));
+    await b("disable", { plugin });
+    console.log(
+      "PASS embedded SSH: default deny, separate grant, account binding and revoked reconnect",
+    );
+  }
   const browserTest = process.argv.includes("--browser");
   if (process.argv.includes("--ssh") || browserTest) {
     const image =
@@ -241,8 +274,15 @@ AllowUsers tester`,
   }
   if (process.argv.includes("--desktop")) {
     const cid = docker([
-      "run", "--rm", "-d", "--init", "--cpus=1", "--memory=512m",
-      "-p", "127.0.0.1::3389", "ictp-xrdp:lab",
+      "run",
+      "--rm",
+      "-d",
+      "--init",
+      "--cpus=1",
+      "--memory=512m",
+      "-p",
+      "127.0.0.1::3389",
+      "ictp-xrdp:lab",
     ]);
     try {
       const password = randomBytes(14).toString("hex");
@@ -253,8 +293,18 @@ AllowUsers tester`,
       const { verifyDesktop } = await import("./web-sessions.mjs");
       const marker = "/tmp/desktop-" + randomBytes(6).toString("hex");
       await verifyDesktop(a.panel, password, marker, async () => {
-        await waitFor(() =>
-          docker(["exec", cid, "find", "/tmp", "-path", marker, "-user", "tester"]) === marker,
+        await waitFor(
+          () =>
+            docker([
+              "exec",
+              cid,
+              "find",
+              "/tmp",
+              "-path",
+              marker,
+              "-user",
+              "tester",
+            ]) === marker,
         );
         await b("grant", { id: A.id, grants: {} });
       });

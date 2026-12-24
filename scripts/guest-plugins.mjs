@@ -34,9 +34,9 @@ async function api(op, body = {}) {
 try {
   const initial = await api("state");
   assert.deepEqual(initial.plugins.map(p => p.id).sort(),
-    ["agent", "ca", "download", "http", "rdp", "ssh"]);
+    ["agent", "ca", "download", "http", "native-ssh", "rdp", "ssh"]);
   assert.ok(initial.plugins.every(p => !p.active));
-  console.log("PASS: six built-in plugins disabled on startup", initial.self.name);
+  console.log("PASS: built-in plugins disabled on startup", initial.self.name);
   console.log("Agent status", await api("agents"));
   const ip = windows ? "10.203.0.1" : "10.203.0.2";
   await api("connect", {

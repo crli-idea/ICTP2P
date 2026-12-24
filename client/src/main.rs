@@ -72,7 +72,12 @@ impl PluginHost {
             let grants: BTreeMap<String, String> = serde_json::from_value(body["grants"].clone())?;
             for (id, scope) in &grants {
                 plugins::device_service(id)?;
-                if id == "ca" {
+                if id == "native-ssh" {
+                    ensure!(
+                        *scope == plugins::native_ssh::account()?,
+                        "内置 SSH 仅可授权当前系统账号"
+                    );
+                } else if id == "ca" {
                     plugins::account(scope)?;
                     ensure!(grants.contains_key("ssh"), "请先允许 SSH");
                 } else {
@@ -142,6 +147,7 @@ impl Client {
         };
         v["self"] =
             json!({"id":card.id(),"name":card.name,"code":card.encode(),"os":std::env::consts::OS});
+        v["self"]["account"] = json!(plugins::native_ssh::account().ok());
         v["settings"] = n;
         v["peers"] = json!(config.peers);
         let mut catalog = Vec::new();

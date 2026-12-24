@@ -5,6 +5,7 @@ use tempfile::TempDir;
 use tokio::{net::TcpStream, process::Command, time::timeout};
 
 mod agent;
+pub mod native_ssh;
 mod port;
 mod ssh;
 use crate::sdk::{Builtin, Manifest, Plugin};
@@ -23,18 +24,25 @@ pub fn device_service(id: &str) -> Result<&'static dyn Plugin> {
         None => bail!("插件不存在。"),
     }
 }
-pub static PLUGINS: [Manifest; 6] = [
+pub static PLUGINS: [Manifest; 7] = [
+    Manifest {
+        id: "native-ssh",
+        manifest: include_str!("../../../plugins/native-ssh/plugin.json"),
+        name: "内置 SSH",
+        action: "使用当前账号的终端",
+        implementation: Builtin::Device(&native_ssh::Embedded),
+    },
     Manifest {
         id: "ssh",
         manifest: include_str!("../../../plugins/ssh/plugin.json"),
-        name: "SSH 终端",
+        name: "系统 OpenSSH",
         action: "登录",
         implementation: Builtin::Device(&port::Port("ssh")),
     },
     Manifest {
         id: "ca",
         manifest: include_str!("../../../plugins/ca/plugin.json"),
-        name: "SSH CA",
+        name: "系统 OpenSSH CA",
         action: "签发证书",
         implementation: Builtin::Device(&ssh::Ca),
     },

@@ -17,6 +17,63 @@ async function withDevice(url, check) {
     await browser.close();
   }
 }
+export function verifyNativeSSH(url, account, revoke) {
+  return withDevice(url, async (page) => {
+    await page.locator(".tile.native-ssh").click();
+    const rows = page.locator(".xterm-rows");
+    await rows.waitFor();
+    const enter = async (line) => {
+      await page.keyboard.type(line, { delay: 12 });
+      await page.keyboard.press("Enter");
+    };
+    try {
+      await page.waitForFunction(() =>
+        /PS [^\n]*>|连接已结束/.test(
+          document.querySelector(".xterm-rows").innerText,
+        ),
+      );
+      assert.ok(!(await rows.innerText()).includes("连接已结束"));
+      await enter("whoami");
+      await page.waitForFunction(
+        (user) =>
+          document
+            .querySelector(".xterm-rows")
+            .innerText.toLowerCase()
+            .includes("\\" + user.toLowerCase()),
+        account,
+      );
+      const width = async () => {
+        const marker = "size-" + Math.random().toString(16).slice(2, 7);
+        await enter(`'${marker}=' + [Console]::WindowWidth`);
+        await page.waitForFunction(
+          (key) =>
+            new RegExp(key + "=\\d+").test(
+              document.querySelector(".xterm-rows").innerText,
+            ),
+          marker,
+        );
+        return Number(
+          (await rows.innerText()).match(new RegExp(marker + "=(\\d+)"))[1],
+        );
+      };
+      const before = await width();
+      await page.setViewportSize({ width: 800, height: 650 });
+      await page.waitForTimeout(650);
+      const after = await width();
+      assert.ok(before > after);
+      await revoke();
+      await page.waitForFunction(() =>
+        document.querySelector(".xterm-rows").innerText.includes("连接已结束"),
+      );
+      console.log(
+        `PASS browser embedded SSH, whoami, PTY widths ${before} -> ${after}, live revocation`,
+      );
+    } catch (e) {
+      console.error((await rows.innerText()).trim().slice(-350));
+      throw e;
+    }
+  });
+}
 export function verifySSH(url, password, revoke) {
   return withDevice(url, async (page) => {
     for (const ca of [true, false]) {
@@ -101,10 +158,12 @@ export function verifyDesktop(url, password, marker, verifyAndRevoke) {
     );
     const rect = await canvas.boundingBox();
     const clickOffset = (x, y) =>
-      canvas.click({ position: {
-        x: rect.width * (640 + x) / 1280,
-        y: rect.height * (400 + y) / 800,
-      } });
+      canvas.click({
+        position: {
+          x: (rect.width * (640 + x)) / 1280,
+          y: (rect.height * (400 + y)) / 800,
+        },
+      });
     await clickOffset(0, 65);
     await page.keyboard.type(password, { delay: 35 });
     await clickOffset(10, 170);
@@ -126,6 +185,8 @@ export function verifyDesktop(url, password, marker, verifyAndRevoke) {
     );
     await verifyAndRevoke();
     await canvas.waitFor({ state: "hidden" });
-    console.log("PASS xrdp login, browser mouse and keyboard, remote file and revocation");
+    console.log(
+      "PASS xrdp login, browser mouse and keyboard, remote file and revocation",
+    );
   });
 }

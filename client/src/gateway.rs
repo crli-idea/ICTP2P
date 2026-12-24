@@ -91,12 +91,12 @@ async fn serve(app: App, socket: TcpStream) -> Result<()> {
     let Some((cfg, cancel)) = service_stop.filter(|_| allowed.contains_key(plugin)) else {
         return send(&mut tls, json!({"error":"对端未开放此功能。"})).await;
     };
-    tokio::select! {_=stop.cancelled()=>Ok(()),_=cancel.cancelled()=>Ok(()),r=dispatch(&app,&id,&mut tls,&req,plugin,&cfg,&allowed)=>r}
+    tokio::select! {biased; _=stop.cancelled()=>Ok(()),_=cancel.cancelled()=>Ok(()),r=dispatch(&app,&id,tls,&req,plugin,&cfg,&allowed)=>r}
 }
 async fn dispatch(
     app: &App,
     id: &str,
-    tls: &mut Incoming<TcpStream>,
+    mut tls: Incoming<TcpStream>,
     req: &Value,
     plugin: &str,
     cfg: &Value,
@@ -110,14 +110,18 @@ async fn dispatch(
         grants: allowed,
     };
     let mut local = match plugins::device_service(plugin)?.open(call).await? {
-        crate::sdk::Response::Data(data) => return send(tls, data).await,
+        crate::sdk::Response::Data(data) => return send(&mut tls, data).await,
+        crate::sdk::Response::Ssh(login) => {
+            send(&mut tls, login.hello()?).await?;
+            return login.serve(tls).await;
+        }
         crate::sdk::Response::Stream(stream) => stream,
     };
-    send(tls, json!({"ok":true})).await?;
-    copy_bidirectional(tls, &mut local).await?;
+    send(&mut tls, json!({"ok":true})).await?;
+    copy_bidirectional(&mut tls, &mut local).await?;
     Ok(())
 }
-async fn request(
+pub(crate) async fn request(
     app: &App,
     peer: &Card,
     port: u16,
@@ -189,7 +193,7 @@ pub async fn open(app: App, body: &Value) -> Result<Value> {
             .0);
     }
     ensure!(
-        ["http", "ssh", "rdp"].contains(&plugin.as_str()),
+        ["http", "ssh", "rdp", "native-ssh"].contains(&plugin.as_str()),
         "该插件无法建立连接。"
     );
     let user = if plugin == "ssh" {
@@ -223,6 +227,38 @@ pub async fn open(app: App, body: &Value) -> Result<Value> {
         info["services"].get(&plugin).is_some(),
         "对端未开放此功能。"
     );
+    if plugin == "native-ssh" {
+        let account = info["services"][&plugin]
+            .as_str()
+            .context("未收到目标账号")?;
+        ensure!(
+            body["account"].as_str().is_none_or(|v| v == account),
+            "目标账号已变化，请重新打开设备"
+        );
+        let session = crate::random();
+        let cancel = network.child_token();
+        let data = json!({"id":id,"plugin":plugin,"account":account,"session":session});
+        {
+            let mut host = app.host.lock().await;
+            ensure!(host.sessions.len() < 32, "打开的连接过多。");
+            host.sessions
+                .insert(session.clone(), (data.clone(), cancel.clone()));
+        }
+        tokio::spawn(async move {
+            tokio::select! {
+                _=revoked.cancelled()=>{},
+                _=cancel.cancelled()=>{},
+                _=tokio::time::sleep(Duration::from_secs(45))=>{
+                    if app.host.lock().await.sessions.get(&session).is_some_and(|s|s.0["attached"]==true) {
+                        tokio::select!{_=revoked.cancelled()=>{},_=cancel.cancelled()=>{}}
+                    }
+                }
+            }
+            cancel.cancel();
+            app.host.lock().await.sessions.remove(&session);
+        });
+        return Ok(data);
+    }
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let local = listener.local_addr()?.port();
     let keypath = keys.as_ref().map(|tmp| tmp.path().join("login"));

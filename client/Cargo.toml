@@ -1,6 +1,6 @@
 [package]
 name = "ictp-client"
-version = "0.3.2"
+version = "0.3.3"
 edition = "2024"
 
 [dependencies]
@@ -8,6 +8,9 @@ anyhow = "1"
 axum = { version = "0.8", features = ["ws"] }
 base64 = "0.22"
 rand = "0.9"
+russh = { version = "0.67.1", default-features = false, features = ["ring", "cipher-aes-gcm"] }
+portable-pty = "0.9"
+whoami = "1.6"
 rcgen = "0.13"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

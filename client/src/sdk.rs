@@ -14,6 +14,7 @@ pub struct Call<'a> {
 pub enum Response {
     Data(Value),
     Stream(TcpStream),
+    Ssh(Box<crate::plugins::native_ssh::Login>),
 }
 pub trait Plugin: Sync {
     fn start<'a>(&'a self, input: &'a Value, dir: &'a Path, reserved: &'a [u16])
