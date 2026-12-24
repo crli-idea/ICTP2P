@@ -1,4 +1,4 @@
 {
-  "manifest": "{\"version\":\"0.3.3\",\"sha256\":\"9e285b8d8ffb04bd0a8ede6619eaa54f8d1ee87ad44498d8c8a0dea76554b6ef\",\"size\":56918127,\"notes\":\"新增内置 SSH。双方升级到 0.3.3 后无需系统 OpenSSH 或 22 端口。目标端在插件中心开启内置 SSH，并在访问权限中按设备授权。每次连接自动签发短期 SSH 证书，直接使用目标客户端运行账号的终端。支持窗口调整和撤权断开。\"}",
-  "signature": "GPb5YO0bDOOextUPQqtr22kzhaZZeghnZLw1e1SZjUS2ARPIRGYuKR9NwJDVSZPM_NJ51d0y0AdFVdZlB2UPAQ"
+  "manifest": "{\"version\":\"0.3.4\",\"sha256\":\"8551e2f6c2edf82cc763fe57f26cb3071f209e953f5e96d0cd75bce979fa9436\",\"size\":56916264,\"notes\":\"内置 SSH 支持从插件中心选择设备，直接打开网页终端。本机无需开启共享即可发起连接。设备页保留 SSH 入口和授权指引。新增「在其他浏览器打开」，可用 60 秒有效的一次性链接在同一台电脑上切换浏览器。\"}",
+  "signature": "FUwxxknVv4ohzLXjQ9CX4JU7SWsn6Bv1hW8OFI-x6GT3r82AQhzw9aOkVqxrucgAVr40UKdybxBAW8U0MsG5DQ"
 }

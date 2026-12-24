@@ -25,6 +25,8 @@
 
 内置 SSH 只在目标端启用插件并授权来源设备后可用。目标端将设备证书指纹、当前系统账号和临时登录公钥写入 SSH 用户证书。每条连接使用独立的 CA 和 SSH 主机密钥。发起端核对由双向 TLS 通道传回的主机公钥，目标端核对本次签发的证书、有效期、账号、CA 以及私钥持有证明。登录凭证有效期 5 分钟，已建立的终端可继续使用。直接撤权会切断当前连接。
 
+「在其他浏览器打开」用于同机控制台登录。已通过认证的页面申请一次性链接，浏览器读取并清除 URL 片段，在同源请求中兑换凭据。客户端只接受最近一次生成且未满 60 秒的凭据。换浏览器后可以打开新终端，已连接的终端仍归原页面使用。设备邀请和远程 SSH 授权各自独立。
+
 ### 代码入口
 
 | 要改的行为 | 首先查看 |
@@ -86,7 +88,7 @@ Windows 的整套测试程序统一解压到 `artifacts/web-test/ICTP2P`，每�
 | `python desktop/build.py` | Windows 便携包构建 |
 | `python -m zipfile -e artifacts/ICTP2P-Windows-x64.zip artifacts/web-test` | 准备独立测试目录 |
 | `node scripts/invite-lab.mjs artifacts/web-test/ICTP2P/app` | 双客户端入网、授权隔离、重启和移除。默认连接线上服务，设置 `ICTP_REGISTRY` 可切换到本地测试服务 |
-| `node scripts/plugin-lab.mjs --native-ssh` | Windows Chrome 实测内置 SSH 登录、账号、终端尺寸、撤权和拒绝重连 |
+| `node scripts/plugin-lab.mjs --native-ssh` | 在 Windows Edge 生成一次性链接，用 Chrome 验证登录和拒绝重复使用，从插件中心连接设备，核实账号、终端尺寸、撤权和拒绝重连 |
 | `node scripts/plugin-lab.mjs /app --native-ssh-headless` | 在无 OpenSSH 的 Linux 容器以普通用户运行。需要 Node、应用目录 `/app` 和其中的 Linux 版 `bin/ictp-client`、`bin/easytier-core`、`bin/easytier-cli`。检查 22 端口、交互终端和撤权 |
 | `node scripts/plugin-lab.mjs artifacts/web-test/ICTP2P/app --ssh` | 双客户端、Docker OpenSSH 测试账号、WebSocket 登录、撤权和下载注册 |
 | `docker build -t ictp-xrdp:lab scripts/xrdp-lab` | 首次准备 Ubuntu 的 xrdp 和 xterm 测试镜像 |
