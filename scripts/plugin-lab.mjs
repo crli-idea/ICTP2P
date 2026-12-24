@@ -21,6 +21,12 @@ const host =
         /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address),
     )?.address || "127.0.0.1";
 const children = [];
+const docker = (args, input) =>
+  execFileSync("docker", args, {
+    input,
+    encoding: "utf8",
+    windowsHide: true,
+  }).trim();
 async function device(i) {
   const child = spawn(
     join(
@@ -58,6 +64,7 @@ async function device(i) {
     return r.json();
   };
   child.call = call;
+  call.panel = url.href;
   call.terminal = async (session) => {
     const ws = new WebSocket(url.origin.replace("http:", "ws:") + "/terminal", {
       headers: { Origin: url.origin },
@@ -96,10 +103,14 @@ async function device(i) {
   );
   const offline = await call("state");
   assert.equal(offline.network, null);
-  assert.deepEqual(
-    offline.plugins.map((p) => p.id).sort(),
-    ["agent", "ca", "download", "http", "rdp", "ssh"],
-  );
+  assert.deepEqual(offline.plugins.map((p) => p.id).sort(), [
+    "agent",
+    "ca",
+    "download",
+    "http",
+    "rdp",
+    "ssh",
+  ]);
   assert.ok(offline.plugins.every((p) => !p.active && p.version));
   await call("connect", {
     secret,
@@ -151,19 +162,16 @@ try {
   await b("grant", { id: A.id, grants: {} });
   await assert.rejects(open("agent"));
   console.log("Independent stop and revocation passed");
-  if (process.argv.includes("--ssh")) {
+  const browserTest = process.argv.includes("--browser");
+  if (process.argv.includes("--ssh") || browserTest) {
     const image =
       "lscr.io/linuxserver/openssh-server@sha256:a4fbc36e47f31ff1c2283d010e71f8b6579e546b4cba90dde14610eeb710dc05";
-    const docker = (args, input) =>
-      execFileSync("docker", args, {
-        input,
-        encoding: "utf8",
-        windowsHide: true,
-      }).trim();
     const cid = docker([
       "run",
       "--rm",
       "-d",
+      "--cpus=1",
+      "--memory=256m",
       "--tmpfs",
       "/lab:mode=0700",
       "-p",
@@ -171,7 +179,7 @@ try {
       "--entrypoint",
       "/bin/sleep",
       image,
-      "150",
+      "300",
     ]);
     const run = (...args) => docker(["exec", cid, ...args]);
     const write = (name, text) =>
@@ -183,18 +191,16 @@ try {
       write("ca.pub", ca);
       run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", "/lab/host");
       run("adduser", "-D", "-s", "/bin/sh", "tester");
-      docker(
-        ["exec", "-i", cid, "chpasswd"],
-        "tester:" + randomBytes(24).toString("hex") + "\n",
-      );
+      const password = randomBytes(18).toString("hex");
+      docker(["exec", "-i", cid, "chpasswd"], "tester:" + password + "\n");
       write(
         "sshd_config",
         `Port 2222
 HostKey /lab/host
 TrustedUserCAKeys /lab/ca.pub
 AuthorizedKeysFile none
-AuthenticationMethods publickey
-PasswordAuthentication no
+AuthenticationMethods ${browserTest ? "any" : "publickey"}
+PasswordAuthentication ${browserTest ? "yes" : "no"}
 KbdInteractiveAuthentication no
 DisableForwarding yes
 AllowUsers tester`,
@@ -223,6 +229,35 @@ AllowUsers tester`,
       await a.terminal(signed.session);
       await a("close", { session: signed.session });
       console.log("SSH CA, account check and WebSocket terminal login passed");
+      if (browserTest) {
+        const { verifySSH } = await import("./web-sessions.mjs");
+        await verifySSH(a.panel, password, () =>
+          b("grant", { id: A.id, grants: {} }),
+        );
+      }
+    } finally {
+      docker(["stop", "-t", "1", cid]);
+    }
+  }
+  if (process.argv.includes("--desktop")) {
+    const cid = docker([
+      "run", "--rm", "-d", "--init", "--cpus=1", "--memory=512m",
+      "-p", "127.0.0.1::3389", "ictp-xrdp:lab",
+    ]);
+    try {
+      const password = randomBytes(14).toString("hex");
+      docker(["exec", "-i", cid, "chpasswd"], "tester:" + password + "\n");
+      const port = Number(docker(["port", cid, "3389/tcp"]).split(":").at(-1));
+      await b("enable", { plugin: "rdp", port });
+      await b("grant", { id: A.id, grants: { rdp: "allow" } });
+      const { verifyDesktop } = await import("./web-sessions.mjs");
+      const marker = "/tmp/desktop-" + randomBytes(6).toString("hex");
+      await verifyDesktop(a.panel, password, marker, async () => {
+        await waitFor(() =>
+          docker(["exec", cid, "find", "/tmp", "-path", marker, "-user", "tester"]) === marker,
+        );
+        await b("grant", { id: A.id, grants: {} });
+      });
     } finally {
       docker(["stop", "-t", "1", cid]);
     }

@@ -1,7 +1,7 @@
 name: ictp-win-lab
 services:
   windows:
-    restart: unless-stopped
+    restart: "no"
     image: dockurr/windows@sha256:16fd7c39a3e48bb946d29c59dc6015942e5b900a1fa5d7e5552053bfc48ee2ea
     environment:
       VERSION: "10l"

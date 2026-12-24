@@ -48,6 +48,10 @@ async function disconnect() {
   }
 }
 async function call({ action, data: d }) {
+  if (action === "desktop" || action === "endDesktop") {
+    const rdp = await import("./rdp.mjs");
+    return action === "desktop" ? rdp.start(d) : rdp.end(d.id);
+  }
   if (action === "registry") return control(d.op, d.body);
   if (action === "update") return updates(d.op, d.current);
   if (action === "connect") {

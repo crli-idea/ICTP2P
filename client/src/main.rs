@@ -252,6 +252,44 @@ async fn action(app: App, op: &str, d: Value) -> Result<Value> {
             }
         }
         "open" => return gateway::open(app.clone(), &d).await,
+        "caStatus" => {
+            let user = d["account"].as_str().context("请填写目标账号")?;
+            let host = app.host.lock().await;
+            ensure!(host.services.contains_key("ca"), "请先开启 SSH CA");
+            ensure!(
+                host.store
+                    .cfg
+                    .peers
+                    .values()
+                    .any(|p| p.grants.get("ca").is_some_and(|v| v == user)),
+                "请选择已授权的账号"
+            );
+            drop(host);
+            return plugins::trust_status(&app.dir, user).await;
+        }
+        "desktop" => {
+            let id = d["session"].as_str().context("缺少桌面会话")?;
+            let (session, stop) = app
+                .host
+                .lock()
+                .await
+                .sessions
+                .get(id)
+                .cloned()
+                .context("桌面会话已关闭")?;
+            ensure!(
+                session["plugin"] == "rdp" && !stop.is_cancelled(),
+                "无效的桌面会话"
+            );
+            let result=app.network.call("desktop",json!({"port":session["port"],"origin":format!("http://127.0.0.1:{}",app.port),"id":id,"peer":session["id"]})).await?;
+            let app = app.clone();
+            let id = id.to_owned();
+            tokio::spawn(async move {
+                stop.cancelled().await;
+                let _ = app.network.call("endDesktop", json!({"id":id})).await;
+            });
+            return Ok(result);
+        }
         "close" => {
             if let Some((_, stop)) = app
                 .host
@@ -345,7 +383,7 @@ async fn main() -> Result<()> {
     let router=Router::new().route("/api/{op}",post(handle)).route("/terminal",get(terminal::upgrade)).layer(DefaultBodyLimit::max(16384))
         .fallback_service(ServeDir::new("panel")).with_state(app.clone()).layer(axum::middleware::from_fn(|req:axum::extract::Request,next:axum::middleware::Next|async move{
             let mut r=next.run(req).await;
-            r.headers_mut().insert("content-security-policy","default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'; object-src 'none'".parse().unwrap());
+            r.headers_mut().insert("content-security-policy","default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' data: ws://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'; object-src 'none'".parse().unwrap());
             r.headers_mut().insert("cache-control","no-store".parse().unwrap());r
         }));
     println!("http://127.0.0.1:{port}/#{}", app.token);

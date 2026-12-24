@@ -1,0 +1,89 @@
+# ICTP2P 开发指南
+
+一个插件的开发起点是用户在浏览器里要完成的操作。例如用户选中工作电脑，点击「SSH 终端」，在网页里登录、执行 `whoami`、看到工作电脑上的账号，最后关闭会话。客户端负责连接哪台设备、使用哪个虚拟地址以及如何传输数据。
+
+## 区分两种 Web 页面
+
+| 页面 | 用户要完成的操作 | 数据来源 |
+| --- | --- | --- |
+| 服务器管理页 | 查找网络、查看成员、反查一台设备加入了哪些网络 | Go Registry 的网络与成员记录、客户端最近同步时间 |
+| 本机客户端 | 扫码入网、切换网络、管理授权、使用对端应用 | 本机插件宿主、EasyTier 链路状态和目标端返回的服务能力 |
+
+协调服务能看到成员登记和同步时间。两台设备能否直连，由发起端的网络实例判断。某个账号能否登录，由目标端的插件权限和系统服务共同决定。界面要给出相应状态，避免用一个绿色圆点表示全部条件。
+
+## 一次 Web SSH 会话如何工作
+
+```text
+发起端浏览器                 发起端宿主           目标端宿主              目标系统
+选择网络、设备和 SSH  ──→   查询获准服务  ─P2P→  核验设备、插件和账号
+选择账号和登录方式    ──→   准备会话      ─P2P→  按授权签发短期证书（可选）
+终端输入和回显        ←WS→  本机 SSH 客户端 ←P2P→  SSH 插件             ←→ sshd
+关闭会话              ──→   释放会话资源  ────→  关闭对应连接
+```
+
+浏览器连接本机 Axum 服务。宿主使用当前网络的 EasyTier 实例和双向 TLS 访问对端。虚拟地址属于客户端内部的网络，不能假设操作系统或浏览器可以直接路由到它。插件可以使用本机进程和回环端口实现协议适配，用户的主要操作留在 Web 界面。
+
+### 代码入口
+
+| 要改的行为 | 首先查看 |
+| --- | --- |
+| 邀请、审批、虚拟 IP、成员关系 | [服务端 Registry](cmd/registry/main.go)、[客户端登记协议](client/registry.mjs) |
+| 多网络恢复、成员变化、权限隔离 | [Groups](client/src/groups.rs)、[本机身份与配置](client/src/identity.rs) |
+| 网络连接与转发 | [网络管理](client/src/network.rs)、[进程桥接](client/bridge.mjs)、[EasyTier 适配](src/easytier.js) |
+| 插件接口、注册、授权和会话 | [SDK](client/src/sdk.rs)、[内置插件](client/src/plugins/mod.rs)、[宿主](client/src/main.rs)、[网关](client/src/gateway.rs) |
+| SSH 认证与浏览器终端 | [短期证书](client/src/plugins/ssh.rs)、[终端 WebSocket](client/src/terminal.rs)、[Web 客户端](client/web/Workspace.vue) |
+
+## 当前优先事项和验收方法
+
+日常测试在 Windows 本机运行客户端和浏览器，Linux Docker 提供临时目标服务。按顺序运行构建和浏览器测试，结束后清理本轮启动的进程和容器。不要启动 Windows 虚拟机，安卓测试延期。记录虚拟网络两端各自的运行平台，区分宿主机进程和容器内的服务。
+
+### 服务端能从两个方向查找设备
+
+当前部署在 EasyTier 首页提供「ICTP2P · 扫码组网」只读摘要。「设备列表」和「网络」顶部的 ICTP2P 区域使用同一份管理员清单。下方展示 EasyTier 原生托管对象。扫码入网的设备会登记到 ICTP2P Registry，无需为了显示它们再向 EasyTier 配置服务器注册一次。
+
+目标是让管理员从两个列表都能找到同一份登记数据。以设备 A 同时加入家庭和工作网络、设备 B 只加入家庭网络为例。
+
+| 操作 | 应看到的结果 |
+| --- | --- |
+| 打开家庭网络 | A、B 两个成员，各自的虚拟 IP、角色和最近同步时间 |
+| 打开工作网络 | 只有 A，显示它在工作网络中的地址 |
+| 按设备查看 A | 一台设备，两条网络成员记录。按设备身份去重，保留每个网络的角色和地址 |
+| 暂停一个网络 | 保留成员记录。客户端仍可能同步，服务端没有收到暂停状态时不能推断其链路状态 |
+| 从家庭网络移除 A | 家庭网络只剩 B。A 在工作网络的记录和功能不受影响 |
+| 匿名或非管理员访问 | 拒绝读取网络和设备清单。管理员响应也不应包含私钥、组网密钥或邀请凭证 |
+
+### SSH 在浏览器完成登录
+
+Windows 0.3.1 通过 xterm.js、WebSocket 和本机伪终端运行 OpenSSH，支持密码和证书登录。`client/terminal.mjs` 只接收宿主指定的会话，密码由用户在终端提示中输入。CA 插件可以检查已授权账号在默认 sshd 配置中对回环连接生效的信任规则。
+
+| 观察到的现象 | 检查位置及期望行为 |
+| --- | --- |
+| 成员已登记，无法打开服务列表 | 发起端检查选中的网络、对端直连状态和设备身份验证，显示具体失败项 |
+| 已开启 CA，设备页没有 SSH 入口 | 目标端检查 SSH 插件、监听端口和对来源设备的 SSH 授权。CA 只承担签发职责 |
+| 签发成功，登录被拒绝 | 目标端检查 `sshd` 实际应用的 CA 信任、账号和来源地址。转发到回环地址时，旧 VPN 网段的 `Match Address` 规则可能不匹配 |
+| 普通 SSH 没有 CA | 在浏览器提供支持的登录方式及可理解的认证反馈。仅给出命令时仍属兼容路径 |
+| 已登录后撤销访问 | 终止相关会话、关闭连接、清理临时凭据并拒绝重连。已签出的证书本身在到期前仍有效 |
+
+浏览器验收要实际输入命令、检查远端账号和回显、调整终端尺寸并断开。另测未授权账号、错误凭据和目标 SSH 服务停止。不要为排障关闭主机身份验证或扩大系统信任范围。
+
+### 远程桌面在浏览器完成操作
+
+0.3.1 的 [桌面组件](client/web/Desktop.vue) 使用 IronRDP，在浏览器内处理登录、画面和键鼠操作。[本机 RDP 适配](client/rdp.mjs) 只连接经宿主授权的会话端口，每次签发一次性 WebSocket 凭证，核对目标证书指纹。验收时在目标机打开测试窗口，在发起端通过浏览器输入文本，确认目标显示变化，再从目标端撤权检查会话结束。分别报告 RDP 端口可达、系统认证成功和浏览器交互成功。
+
+## 开发和验证
+
+从 [插件开发说明](plugins/README.md) 开始。Windows 构建依赖与发布步骤见 [项目说明](README.md#客户端邀请与版本发布)。在仓库根目录按改动范围选用以下命令。
+
+| 命令 | 能验证的范围 |
+| --- | --- |
+| `go test ./cmd/registry` | 邀请到期、重复使用与审批权限等服务端逻辑 |
+| `npm.cmd --prefix client/web ci` 后运行 `npm.cmd --prefix client/web run build` | 前端类型检查与打包 |
+| `python desktop/build.py` | Windows 便携包构建 |
+| `python -m zipfile -e artifacts/ICTP2P-Windows-x64.zip artifacts/package-test` | 准备独立测试目录 |
+| `node scripts/invite-lab.mjs artifacts/package-test/ICTP2P/app` | 双客户端入网、授权隔离、重启和移除。默认连接线上服务，设置 `ICTP_REGISTRY` 可切换到本地测试服务 |
+| `node scripts/plugin-lab.mjs artifacts/package-test/ICTP2P/app --ssh` | 双客户端、Docker OpenSSH 测试账号、WebSocket 登录、撤权和下载注册 |
+| `docker build -t ictp-xrdp:lab scripts/xrdp-lab` | 首次准备 Ubuntu 的 xrdp 和 xterm 测试镜像 |
+| `node scripts/plugin-lab.mjs artifacts/package-test/ICTP2P/app --browser --desktop` | 在本机 Chrome 依次验证 SSH CA、密码登录、终端缩放以及远程桌面。通过画布点击登录、输入命令，在容器中检查测试账号创建的随机文件，再撤权 |
+| `npm.cmd test` | Node.js 下载、调度和组网相关回归 |
+
+浏览器测试要求本机安装 Chrome，先在 `client/web` 安装开发依赖。两个客户端都在 Windows 本机运行，Linux 容器仅提供服务。验收记录请写明发起端与目标端系统、浏览器、网络环境、实际完成的操作和仍需外部工具的步骤。不要把本机管理令牌、邀请链接或登录凭据写进记录。

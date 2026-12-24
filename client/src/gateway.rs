@@ -65,14 +65,28 @@ async fn serve(app: App, socket: TcpStream) -> Result<()> {
         let stop = host.revoked.get(&id).context("配对已失效")?.clone();
         let mut allowed = serde_json::Map::new();
         for (key, scope) in &peer.grants {
-            if host.services.contains_key(key) {
+            if host.services.contains_key(key) && (key != "ca" || host.services.contains_key("ssh"))
+            {
                 allowed.insert(key.clone(), json!(scope));
             }
         }
         (allowed, stop, host.services.get(plugin).cloned())
     };
     if plugin == "list" {
-        return send(&mut tls, json!({"services":allowed})).await;
+        let ssh_pending = {
+            let host = app.host.lock().await;
+            host.store
+                .cfg
+                .peers
+                .get(&id)
+                .is_some_and(|p| p.grants.contains_key("ssh"))
+                && !host.services.contains_key("ssh")
+        };
+        return send(
+            &mut tls,
+            json!({"services":allowed,"sshPending":ssh_pending}),
+        )
+        .await;
     }
     let Some((cfg, cancel)) = service_stop.filter(|_| allowed.contains_key(plugin)) else {
         return send(&mut tls, json!({"error":"对端未开放此功能。"})).await;

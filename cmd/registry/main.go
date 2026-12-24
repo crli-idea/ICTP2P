@@ -57,11 +57,12 @@ type DB struct {
 }
 type Registry struct {
 	sync.Mutex
-	db     DB
-	path   string
-	seen   map[string]int64
-	rates  map[string]int
-	minute int64
+	db       DB
+	path     string
+	seen     map[string]int64
+	lastSync map[string]int64
+	rates    map[string]int
+	minute   int64
 }
 
 func digest(raw []byte) string { sum := sha256.Sum256(raw); return b64.EncodeToString(sum[:]) }
@@ -329,6 +330,11 @@ func (r *Registry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 	r.seen[q.Nonce] = q.Time + 91
 	if q.Op == "sync" {
+		for _, n := range r.db.Networks {
+			if m, ok := n.Members[id]; ok {
+				r.lastSync[m.Membership] = now
+			}
+		}
 		json.NewEncoder(w).Encode(r.db.view(id, now))
 		return
 	}
@@ -357,6 +363,15 @@ func (r *Registry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	r.db = next
+	if q.Op == "remove" || q.Op == "dissolve" {
+		current := map[string]int64{}
+		for _, n := range r.db.Networks {
+			for _, m := range n.Members {
+				current[m.Membership] = r.lastSync[m.Membership]
+			}
+		}
+		r.lastSync = current
+	}
 	json.NewEncoder(w).Encode(result)
 }
 
@@ -388,7 +403,9 @@ func main() {
 	})
 	// Reuse the existing local Nginx upstream. EasyTier Web stays on loopback.
 	upstream, _ := url.Parse("http://127.0.0.1:11212")
-	mux.Handle("/", httputil.NewSingleHostReverseProxy(upstream))
+	r.lastSync = map[string]int64{}
+	proxy := httputil.NewSingleHostReverseProxy(upstream)
+	dashboard(mux, r, proxy, upstream)
 	addr := os.Getenv("ICTP_REGISTRY_LISTEN")
 	if addr == "" {
 		addr = "127.0.0.1:11211"

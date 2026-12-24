@@ -19,7 +19,7 @@ if not args.legacy:
     rust_env['RUSTFLAGS'] = (rust_env.get('RUSTFLAGS', '') + ' -C target-feature=+crt-static').strip()
     subprocess.run(['cargo','build','--release','--locked','--target','x86_64-pc-windows-msvc'],
                    cwd=client,env=rust_env,check=True)
-    subprocess.run(['npm.cmd','ci','--no-audit','--no-fund'],cwd=client/'web',check=True)
+    subprocess.run(['npm.cmd','ci','--ignore-scripts','--no-audit','--no-fund'],cwd=client/'web',check=True)
     subprocess.run(['npm.cmd','run','build'],cwd=client/'web',check=True)
 deps, output = args.deps.resolve(), args.out.resolve()
 output.parent.mkdir(exist_ok=True,parents=True)
@@ -85,10 +85,20 @@ with tempfile.TemporaryDirectory(prefix='ictp-win-') as tmp:
         shutil.copy2(client/'target/x86_64-pc-windows-msvc/release/ictp-client.exe',app/'bin')
         shutil.copy2(client/'bridge.mjs',app)
         shutil.copy2(client/'registry.mjs',app)
-        shutil.copytree(client/'web/node_modules/jose',app/'node_modules/jose')
-        for lib in ['qrcode.vue','jsqr']:
+        for name in ['terminal.mjs','rdp.mjs']:
+            shutil.copy2(client/name,app)
+        modules=client/'web/node_modules'
+        for lib in ['jose','ws','asn1js','@peculiar/utils']:
+            shutil.copytree(modules/lib, app/'node_modules'/lib)
+        pty=app/'node_modules/node-pty'
+        for sub in ['lib','prebuilds/win32-x64']:
+            shutil.copytree(modules/'node-pty'/sub,pty/sub,ignore=shutil.ignore_patterns('*.pdb','*.test.js','*.map'))
+        for name in ['package.json','LICENSE']:
+            shutil.copy2(modules/'node-pty'/name,pty)
+        shutil.copy2(root/'desktop/licenses/IronRDP-MIT.txt',app/'licenses')
+        for lib in ['qrcode.vue','jsqr','@xterm/addon-fit','@xterm/xterm']:
             license_file=next((client/'web/node_modules'/lib).glob('LICENSE*'))
-            shutil.copy2(license_file, app/'licenses'/f'LICENSE-{lib}.txt')
+            shutil.copy2(license_file, app/'licenses'/f'LICENSE-{lib.replace("/", "-")}.txt')
     (app/'package.json').write_text('{"type":"module","private":true}\n',encoding='utf8')
     (stage/'使用说明.txt').write_text(((root/'desktop' if args.legacy else client)/'使用说明.txt').read_text(encoding='utf8'),encoding='utf-8-sig')
     ico=Path(tmp)/'app.ico'

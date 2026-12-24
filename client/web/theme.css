@@ -677,3 +677,11 @@ aside > * {
 .devices {
   overflow: visible;
 }
+.overlay .desktop {
+  width: min(100%, 1360px);
+}
+.terminalBox {
+  height: min(62vh, 680px);
+  min-height: 160px;
+  overflow: hidden;
+}

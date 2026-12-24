@@ -1,16 +1,44 @@
 # ICTP2P
 
-多地设备协作下载，按照有向测速结果规划下载节点与中继路径，最终将文件汇聚到指定节点。
+**ICTP2P 是基于用户态虚拟局域网的 Web 应用平台。** 用户打开本机浏览器，选择网络和设备，再打开目标设备授权的应用。SSH 终端、远程桌面、HTTP 网页、Agent 状态和协作下载都通过插件提供。
 
-下载引擎使用 Node.js 22+，支持 EasyTier、已有网络和应用内 WireGuard。Windows 提供本机网页面板，Linux 提供命令行。每台设备都可以下载、转发或汇聚文件。
+[架构图](docs/index.html#program) · [开发指南](DEVELOPMENT.md) · [内置插件开发](plugins/README.md) · [项目约定](AGENTS.md) · [Windows 使用说明](client/使用说明.txt)
+
+## 从设备打开应用
+
+以远程登录工作电脑为例。用户在工作电脑上开启 SSH 插件并授权自己的笔记本。随后在笔记本的浏览器中选择「工作网络 → 工作电脑 → SSH 终端」。完整的使用体验包括在网页内认证、输入命令、查看回显和结束会话。
+
+| 组成 | 职责 |
+| --- | --- |
+| 服务端管理页 | 管理员从网络查看成员，从设备查看所属网络、虚拟 IP、角色及最近同步时间 |
+| 组网服务 | Registry 管理成员登记、邀请和地址分配，EasyTier 引导节点协助发现对端 |
+| 本机客户端 | 每台设备既能发起连接，也能提供服务。Rust 宿主管理用户态网络、设备身份、插件权限和会话 |
+| Web 插件 | 浏览器呈现应用，插件后端适配目标服务。业务数据在设备间传输，阿里云不承担业务中继 |
+
+客户端使用 EasyTier 无 TUN 模式。虚拟 IP 供客户端内部通信，浏览器通过本机 API 和 WebSocket 使用应用。网络独立运行，关闭一个插件不会断开其他应用。加入网络后仍需目标设备授权。
+
+## 当前能用到哪一步
+
+| 功能 | 现状和缺口 |
+| --- | --- |
+| 服务端网络与设备 | 管理员在[设备列表](https://et.1663543.xyz/#/h/deviceList)查看每台设备所属的网络，或在[网络列表](https://et.1663543.xyz/#/h/networks)查看成员。点击名称可双向查询。ICTP2P 和 EasyTier 原生托管记录分开统计 |
+| Web SSH 与 SSH CA | Windows 0.3.1 支持在浏览器内通过系统密码或 CA 短期证书登录。目标端要开启 SSH 插件和 sshd，并授权来源设备。CA 模式还需授权账号和配置 CA 信任 |
+| 远程桌面 | 0.3.1 增加浏览器 RDP 登录、画面和键鼠交互，需目标端已运行可登录的 RDP 服务。仍可使用 `mstsc` |
+| HTTP 网页 | 在浏览器打开目标设备授权的本机网站 |
+| Agent 状态 | 可查看 Codex 和 Claude 进程数量，尚无会话管理和 A2A 操作 |
+| 协作下载 | 下载面板支持有向测速、分块、选路和汇聚。当前使用独立下载令牌 |
+
+**已登记、最近同步、P2P 直连、插件可用是四种不同的状态。** 服务器显示“同步正常”只说明客户端最近联系过协调服务。连接失败时，先在本机查看直连状态，再检查目标端是否启动相应插件、允许本设备访问，以及目标系统是否接受登录。[按现象排查 SSH](DEVELOPMENT.md#ssh-在浏览器完成登录)
 
 ## EasyTier 直连与 QUIC
 
-[下载 Windows x64 便携包](https://et.1663543.xyz/ictp/releases/ICTP2P-0.3.0-Windows-x64.zip)。解压 ZIP，双击 `ICTP2P.exe`。首次使用选「创建网络」，再用「邀请设备」生成二维码或链接。另一端扫码、选图或粘贴链接，邀请方核对指纹后确认。邀请限用一次，5 分钟过期。默认使用 EasyTier 用户态网络，无需安装 Tailscale 或登录管理后台。首次升级先从托盘退出旧程序。0.3.0 起可在「检查更新」下载并校验新包，退出后解压到新目录运行。
+[下载 Windows x64 便携包](https://et.1663543.xyz/ictp/releases/ICTP2P-0.3.1-Windows-x64.zip)。解压 ZIP，双击 `ICTP2P.exe`。首次使用选「创建网络」，再用「邀请设备」生成二维码或链接。另一端扫码、选图或粘贴链接，邀请方核对指纹后确认。邀请限用一次，5 分钟过期。默认使用 EasyTier 用户态网络，无需安装 Tailscale 或登录管理后台。首次升级先从托盘退出旧程序。0.3.0 起可在「检查更新」下载并校验新包，退出后解压到新目录运行。
 
 左侧切换网络，其他网络继续运行。协调服务按网络分配 `10.203.1.0/24` 至 `10.203.254.0/24`，默认每台设备最多加入 12 个网络，每个网络最多 64 台设备。服务端保存设备证书、成员关系和逐设备加密的组网密钥。重启时需连接协调服务。在线客户端每 5 秒同步一次，移除成员后会轮换密钥，尚未同步的旧连接可能短暂继续。插件按网络恢复，授权按成员身份保存，重新入网需重新授权。可通过「手动配置」继续使用 0.2 版密钥和名片。
 
-Windows 客户端自带 SSH 终端、SSH CA、远程桌面、HTTP 网页、Agent 状态和分布式下载。六个插件随客户端更新，默认关闭。目标端在「插件中心」开启服务，在「访问权限」里选择设备授权。访问端点击已配对设备，查询可用功能。[内置插件](plugins/README.md) · [Windows 使用说明](client/使用说明.txt) · [客户端架构](docs/index.html#program)
+六个内置插件随客户端更新，默认关闭。目标端在「插件中心」开启服务，在「访问权限」里选择设备授权。访问端点击已配对设备，查询可用功能。
+
+### 下载插件与手动组网示例
 
 协作下载需要另行启动下载插件。汇聚机复制下载令牌，协作节点输入该令牌及汇聚机虚拟地址。下载令牌和组网密钥分开使用。停止下载后组网继续运行。
 
@@ -80,7 +108,7 @@ node scripts/plugin-lab.mjs artifacts/package-test/ICTP2P/app --ssh
 
 发布时先更新 `client/Cargo.toml` 和 `Cargo.lock` 中的版本并重新构建、验证。使用 `node deploy/registry/release.mjs aliyun "本版更新内容"` 签名并上传，再将 `deploy/registry/latest.json` 与代码一起提交，推送对应的 `vX.Y.Z` 标签。GitHub Actions 从下载站取回 ZIP，核对该标签记录的 SHA-256 后创建 Release。签名私钥由发布人保管，默认路径为 `%LOCALAPPDATA%\ICTP2P-release\signing.pem`，可通过 `ICTP_RELEASE_KEY` 指定位置。
 
-## WireGuard 组网现状
+## 旧版 WireGuard 组网与下载实验
 
 协作下载可以直接使用已有网络。`home` 同时调度和收文件，`peer-a` 下载并回传。普通模式要求双方能互访业务端口。需要固定虚拟 IP 时，可手动交换 WireGuard 公钥和 UDP 地址。两端都在 NAT 后面时，可以用 Go Control 帮助发现地址。
 
@@ -123,7 +151,7 @@ node src/cli.js agent --mode managed --data data/managed --coordinator http://10
 
 Windows 插件版在项目根目录运行 `python desktop/build.py`。需要 Rust MSVC、Visual Studio C++ Build Tools、Node.js 22.12+、npm、Python 3 和 `artifacts/desktop-deps` 中的固定 Node 运行时与许可文件。`python desktop/build.py --legacy` 构建原来的 Headscale 面板。Linux 下载 CLI 使用 `python desktop/build-linux.py`。旧版 Windows 和 Linux CLI 构建使用 Docker 的 Go 镜像。
 
-## 组网与 SSH CA 测试
+## 旧版组网与 SSH CA 实验
 
 准备好下文的 `ictp2p-node:wan-lab` 镜像后，在项目根目录运行。日常检查挂载当前源码，使用本机 Node.js、Linux 容器和 Go 容器并行运行。首次运行 Go 测试需要下载依赖，之后复用 Docker 缓存卷。无需连接线上 Headscale。
 
@@ -135,28 +163,30 @@ Windows 插件版在项目根目录运行 `python desktop/build.py`。需要 Rus
 | `npm.cmd run test:mesh` | 自动构建 Go 实验镜像，分别验证普通直连、静态 WireGuard 和双 NAT 打洞后关停 Control。每组双向测速并校验 32 MiB 落盘文件 |
 | `npm.cmd run test:iroh-ssh` | 在两个隔离的 Linux 容器间通过 Iroh 直连 OpenSSH，核对无证书、来源不符和有效证书三种登录结果 |
 
-可用 `npm.cmd run test:mesh -- direct`、`-- static`、`-- managed` 或 `-- app` 单独运行。前两组只有两个容器，由 `peer-a` 兼任测试文件源站。后两组另有两个 NAT 网关、一个文件源站和一个 Control。`managed` 使用内核 WireGuard，`app` 使用与 Windows ZIP 相同的应用内隧道。脚本使用独立的临时 Compose 项目，结束后清理本次容器和卷。实验不发布宿主机端口，HTTP 明文及固定测试令牌仅用于隔离测试。
+可用 `npm.cmd run test:mesh -- direct`、`-- static`、`-- managed` 或 `-- app` 单独运行。前两组只有两个容器，由 `peer-a` 兼任测试文件源站。后两组另有两个 NAT 网关、一个文件源站和一个 Control。`managed` 使用内核 WireGuard，`app` 使用旧版应用内 WireGuard 隧道。脚本使用独立的临时 Compose 项目，结束后清理本次容器和卷。实验不发布宿主机端口，HTTP 明文及固定测试令牌仅用于隔离测试。
 
 Go 原型使用 [Control](cmd/control/main.go) 和 [Node](cmd/node/main.go)。`-public` 只输出设备公钥，`-peers /data/peers.json` 读取本地对端，不能同时配置 Control。自动模式使用预设的设备 ID、组、虚拟 IP 和独立凭证，首次登记将公钥写入 `/data/pins.json`。默认要求 HTTPS，Compose 在实验网络内显式开启 `-lab-http`。Control 失联时现有进程保留对端，新入网、地址重新发现和撤权同步需要 Control 恢复。SSH CA 尚未接入 Go Control。详见[同一张图切换连接方式](docs/index.html#program)。
 
-报告中的 `SKIP` 表示该次运行没有执行对应场景。Windows 服务和驱动安装要在干净的 Windows 系统验证。安卓系统测试独立运行，详见[平台验收范围](docs/index.html#testing)。
+报告中的 `SKIP` 表示该次运行没有执行对应场景。日常验收使用 Windows 本机和按需启动的 Linux Docker 容器，安卓测试延期。详见[平台验收范围](docs/index.html#testing)。
 
 Iroh SSH 实验可单独运行，需要 Docker Linux x64、Node.js 和 curl。首次运行下载并校验 dumbpipe 0.40.4、构建 Go 测试签发工具并准备 OpenSSH 镜像。两个端点只加入 Docker 内部网络，无宿主机端口映射。B 的 sshd 只监听 `127.0.0.1:2222`，A 通过 `127.0.0.1:2200` 进入 Iroh 通道。测试用项目的 `sshca` 模块在临时目录签发 5 分钟证书，并检查撤权后拒绝再次签发。目标看到的 TCP 来源是 B 本机的回环地址。实验中的回环限制无法识别远端设备，正式接入时还需验证 Iroh 端点身份并绑定 SSH 授权。此实验不会更改已有 SSH 服务或证书。
 
-## Docker 常驻测试机
+## 测试环境
 
-两个环境都使用 Docker Desktop 的 Linux 容器，内部运行独立的来宾系统。Windows 桌面在 <http://127.0.0.1:18006/>，安卓屏幕在 <http://127.0.0.1:18007/>。两个 Compose 文件都设置了 `restart: unless-stopped`，Docker 启动后会恢复此前运行的容器。手动停止后需要显式启动。容器状态为 running 时，来宾系统可能仍在开机。
+在 Windows 本机运行两个使用临时身份的客户端和 Chrome，Linux 容器依次提供 OpenSSH 和 xrdp。先安装 `client/web` 的开发依赖。首次测试远程桌面时构建镜像，将下方路径替换为解压后的客户端目录。测试结束自动停止临时服务。
 
 ```powershell
-docker compose --env-file artifacts/vm/windows.env -f compose.windows-lab.yaml up -d
-docker compose -f compose.android-lab.yaml up -d
+docker build -t ictp-xrdp:lab scripts/xrdp-lab
+node scripts/plugin-lab.mjs artifacts/release-0.3.1/ICTP2P/app --browser --desktop
 ```
 
-Windows 测试机需要本地的 `artifacts/vm/windows-eval.iso`，以及在 `artifacts/vm/windows.env` 中设置的 `ICTP_WINDOWS_PASSWORD`。保留 `windows-data` 和 `android-data` 数据卷。当前 Windows 评估版显示许可证已过期，不能保证系统持续在线。首次启动和解压时软件模拟会比较慢。
+Windows 虚拟机和安卓模拟器已停用，两个 Compose 文件均关闭自动重启。保留 `windows-data` 和 `android-data` 数据卷。
 
 在解压的 Windows 客户端 `app` 目录中，用 `bin\node.exe` 执行 [guest-plugins.mjs](scripts/guest-plugins.mjs) 可自检。测试使用临时身份和单独端口，检查插件清单、Agent 查询、组网启动及下载停止后组网保持。跨设备测试见[插件目录](plugins/README.md)。
 
 ## Android 测试机
+
+安卓验收已延期。下列命令仅在恢复安卓测试时使用。
 
 在项目根目录运行。首次准备使用 Python 3.11+ 和 curl 下载 Google 的 Linux 模拟器、平台工具及 Android 11 x86_64 系统镜像，校验后保存在 `artifacts/vm/android`。Docker Desktop 使用 Linux 容器。
 
@@ -179,7 +209,7 @@ docker compose -f compose.android-lab.yaml start
 
 安装数据保存在独立 Docker 卷中。网页和 ADB 只发布到本机。无 KVM 时，固定版本的模拟器使用实验性 TCG 模式，按执行指令推进虚拟时钟以减少系统超时。首次开机较慢，界面操作可能延迟。虚拟时钟会与现实时间偏离，不能据此评估吞吐、时延或证书过期行为。
 
-## 本机体验
+## 下载引擎的本机体验
 
 ```powershell
 node scripts/demo.js
@@ -189,7 +219,7 @@ node scripts/demo.js
 
 也可执行 `npm.cmd run demo`。PowerShell 禁止运行 npm.ps1 时使用 `npm.cmd` 或直接执行本文中的 `node` 命令。
 
-## 真实多地部署
+## 下载插件的多地部署
 
 业务使用**节点之间直接建立的 HTTP 数据连接**。协调器负责注册、测速和任务调度，中继可由 Agent 执行。普通直连使用现有网络，`static` 和 `managed` 通过 `bin/ictp-tunnel` 传输节点请求，源站下载仍走普通网络。直接从源码运行时可用 `ICTP_TUNNEL_BIN` 指定隧道程序路径。
 

@@ -26,6 +26,48 @@ async fn keygen(path: &Path) -> Result<String> {
 pub async fn ca_key(dir: &Path) -> Result<String> {
     keygen(&dir.join("ssh_ca")).await
 }
+pub async fn trust_status(dir: &Path, user: &str) -> Result<Value> {
+    let user = account(user)?.to_ascii_lowercase();
+    let public = tokio::fs::read_to_string(dir.join("ssh_ca.pub"))
+        .await
+        .context("请先开启本网络的 SSH CA。")?;
+    let expected = public.split_whitespace().nth(1).context("未找到 CA 公钥")?;
+    // -T only evaluates configuration. A throwaway host key lets a non-admin
+    // evaluate Match rules without accessing the service's private host keys.
+    let temp = tempfile::tempdir_in(dir)?;
+    let host = temp.path().join("host");
+    keygen(&host).await?;
+    let mut cmd = command("sshd");
+    cmd.args(["-T", "-h"])
+        .arg(host)
+        .arg("-C")
+        .arg(format!("user={user},host=localhost,addr=127.0.0.1"));
+    let config = run(cmd)
+        .await
+        .context("无法检查默认 sshd 配置，请确认已安装 OpenSSH Server。")?;
+    let path = config
+        .lines()
+        .find_map(|line| line.strip_prefix("trustedusercakeys "))
+        .unwrap_or("none")
+        .trim_matches('"');
+    let pubkey = config
+        .lines()
+        .any(|line| line == "pubkeyauthentication yes");
+    let trusted = if path == "none" {
+        false
+    } else {
+        let file = tokio::fs::read_to_string(path)
+            .await
+            .context("系统已配置 CA，但当前用户无法读取信任列表。")?;
+        file.lines().any(|line| {
+            let mut fields = line.split_whitespace();
+            fields.next() == Some("ssh-ed25519") && fields.next() == Some(expected)
+        })
+    };
+    Ok(
+        json!({"account":user,"trusted":trusted&&pubkey,"pubkey":pubkey,"password":config.lines().any(|l|l=="passwordauthentication yes"),"configured":path!="none"}),
+    )
+}
 pub async fn login_key(dir: &Path) -> Result<(TempDir, String)> {
     let tmp = tempfile::tempdir_in(dir)?;
     let key = keygen(&tmp.path().join("login")).await?;

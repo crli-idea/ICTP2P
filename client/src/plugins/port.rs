@@ -15,7 +15,11 @@ pub async fn start(id: &str, data: &Value, reserved: &[u16]) -> Result<Value> {
             ensure!(port == 22 || port >= 1024, "请选择本机 SSH 端口。");
             port
         }
-        "rdp" => 3389,
+        "rdp" => {
+            let port = u16::try_from(data["port"].as_u64().unwrap_or(3389))?;
+            ensure!(port >= 1024, "请选择本机 RDP 端口。");
+            port
+        }
         "http" => {
             let port = u16::try_from(data["port"].as_u64().unwrap_or_default())?;
             ensure!(port == 80 || port >= 1024, "请选择本机 HTTP 端口。");

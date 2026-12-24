@@ -2,6 +2,8 @@
 import { ref, computed, onMounted, onUnmounted, nextTick } from "vue";
 import { QrcodeSvg } from "qrcode.vue";
 import Scanner from "./Scanner.vue";
+import Desktop from "./Desktop.vue";
+import { FitAddon } from "@xterm/addon-fit";
 import {
   Laptop,
   Monitor,
@@ -80,7 +82,7 @@ const icons: any = {
 const desc: any = {
   ssh: "通过 OpenSSH 登录终端",
   http: "在浏览器打开指定网站",
-  rdp: "使用系统远程桌面连接",
+  rdp: "在浏览器中登录远程桌面",
   ca: "为指定账号签发短期证书",
   agent: "查看 Codex 和 Claude 进程",
   download: "协作下载或汇聚文件",
@@ -96,6 +98,17 @@ const groups = computed<any[]>(() => state.value?.directory.networks || []);
 const current = computed(() => groups.value.find((n) => n.id === group.value));
 const pending = computed(() => state.value?.directory.incoming || []);
 let updateTimer = 0;
+let resize: ResizeObserver | undefined;
+const sshPending = ref(false);
+const caStatus = ref<any>();
+const caAccounts = computed(() => [
+  ...new Set(
+    Object.values<any>(state.value?.peers ?? {})
+      .map((p) => p.grants.ca as string)
+      .filter(Boolean),
+  ),
+]);
+const localSsh = computed(() => plugins.value.find((p) => p.id === "ssh"));
 const link = (p: any) => net.value?.peers.find((item: any) => item.ip === p.ip);
 const online = computed(() =>
   peer.value ? link(peer.value)?.direct : !!net.value,
@@ -196,6 +209,14 @@ async function copy(s: string) {
   }
 }
 function close() {
+  if (
+    ["浏览器终端", "浏览器远程桌面"].includes(dialog.value) &&
+    result.value?.session
+  ) {
+    api("close", { session: result.value.session }).catch(() => {});
+  }
+  resize?.disconnect();
+  resize = undefined;
   clearTimeout(updateTimer);
   invite.value = undefined;
   socket?.close();
@@ -324,10 +345,14 @@ function navigate(name: string, id = "") {
   tab.value = name;
   device.value = id;
   remote.value = {};
+  sshPending.value = false;
   error.value = "";
   if (id && name === "device" && online.value)
     run(async () => {
-      remote.value = (await api("open", { id, plugin: "list" })).services;
+      const info = await api("open", { id, plugin: "list" });
+      remote.value = info.services;
+      sshPending.value =
+        info.sshPending || (!!info.services.ca && !info.services.ssh);
     });
 }
 function grant(id: string) {
@@ -345,8 +370,10 @@ function toggleGrant(id: string, enabled: boolean) {
 const selected = ref<any>(),
   result = ref<any>();
 function configure(p: any) {
+  caStatus.value = undefined;
   selected.value = p;
-  httpPort.value = p.active?.port ?? (p.id === "ssh" ? 22 : 8080);
+  httpPort.value =
+    p.active?.port ?? (p.id === "ssh" ? 22 : p.id === "rdp" ? 3389 : 8080);
   show(p.name);
 }
 function remoteAction(id: string) {
@@ -372,12 +399,14 @@ function openService(plugin: string) {
       show("Agent 进程");
       return;
     }
-    present(s);
+    await present(s);
   });
 }
 async function present(s: any) {
   result.value = s;
-  if (s.plugin === "ssh" && s.key) {
+  if (s.plugin === "rdp") {
+    show("浏览器远程桌面");
+  } else if (s.plugin === "ssh") {
     show("浏览器终端");
     await nextTick();
     term = new Terminal({
@@ -387,16 +416,38 @@ async function present(s: any) {
       cursorBlink: true,
       theme: { background: "#10272d" },
     });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
     term.open(terminal.value!);
+    fit.fit();
     const ws = new WebSocket("ws://" + location.host + "/terminal");
     socket = ws;
     ws.binaryType = "arraybuffer";
     ws.onopen = () =>
       ws.send(
-        JSON.stringify({ token, session: s.session, group: group.value }),
+        JSON.stringify({
+          token,
+          session: s.session,
+          group: group.value,
+          pty: true,
+          cols: term?.cols,
+          rows: term?.rows,
+        }),
       );
-    ws.onmessage = (e) =>
-      term?.write(typeof e.data === "string" ? e.data : new Uint8Array(e.data));
+    term.onResize(({ cols, rows }) => {
+      const data = new DataView(new ArrayBuffer(4));
+      data.setUint16(0, cols);
+      data.setUint16(2, rows);
+      if (ws.readyState === 1) ws.send(data);
+    });
+    resize = new ResizeObserver(() => fit.fit());
+    resize.observe(terminal.value!);
+    ws.onmessage = (e) => {
+      if (socket === ws)
+        term?.write(
+          typeof e.data === "string" ? e.data : new Uint8Array(e.data),
+        );
+    };
     ws.onclose = () => {
       if (socket === ws) term?.writeln("\r\n连接已结束");
     };
@@ -425,7 +476,11 @@ onUnmounted(() => {
 <template>
   <div v-if="exited" class="empty">已退出 ICTP2P，可以关闭此标签页。</div>
   <div v-else-if="!state" class="empty">{{ error || "正在连接本机服务…" }}</div>
-  <div v-else class="layout" @keydown.esc="close">
+  <div
+    v-else
+    class="layout"
+    @keydown.esc="!['浏览器终端', '浏览器远程桌面'].includes(dialog) && close()"
+  >
     <aside :class="{ expanded: drawer }">
       <div class="brand">
         <svg viewBox="0 0 36 36">
@@ -737,6 +792,22 @@ onUnmounted(() => {
           <p class="bundled" v-if="tab === 'plugins'">
             以下插件已随客户端安装，按需开启。更新客户端时会一并更新。
           </p>
+          <p class="error" v-if="peer && sshPending">
+            目标设备已授权 SSH，但未启动 SSH 插件。请在目标设备的插件中心开启
+            SSH 终端。
+          </p>
+          <p
+            class="error"
+            v-if="
+              !peer &&
+              plugins.find((p) => p.id === 'ca')?.active &&
+              !localSsh?.active
+            "
+          >
+            本机已开启 CA，尚未开启 SSH。<button @click="configure(localSsh)">
+              配置 SSH 终端
+            </button>
+          </p>
           <div class="cards">
             <button
               v-for="p in visible"
@@ -853,7 +924,10 @@ onUnmounted(() => {
       <section
         role="dialog"
         aria-modal="true"
-        :class="{ terminal: dialog === '浏览器终端' }"
+        :class="{
+          terminal: dialog === '浏览器终端',
+          desktop: dialog === '浏览器远程桌面',
+        }"
       >
         <div class="heading">
           <h2>{{ dialog }}</h2>
@@ -1119,17 +1193,32 @@ onUnmounted(() => {
             ><input type="checkbox" v-model="useCA" />申请 5
             分钟证书并打开浏览器终端</label
           >
-          <p v-else>对端未授权 SSH CA，将提供本机 OpenSSH 连接命令。</p>
-          <button class="primary" @click="openService('ssh')">
-            连接
+          <p v-if="!useCA">
+            在网页终端中按提示输入目标系统密码。目标 SSH 服务需要允许密码登录。
+          </p>
+          <p v-else>
+            目标机的 SSH 服务需要信任当前网络的 CA。授权账号为 {{ remote.ca }}。
+          </p>
+          <button
+            class="primary"
+            :disabled="!username || (useCA && username !== remote.ca)"
+            @click="openService('ssh')"
+          >
+            打开网页终端
           </button></template
         >
         <template v-else-if="dialog === '浏览器终端'"
           ><div ref="terminal" class="terminalBox"></div>
-          <button @click="act('close', { session: result.session })">
-            结束连接
-          </button></template
+          <button @click="close">结束连接</button></template
         >
+        <template v-else-if="dialog === '浏览器远程桌面'">
+          <Desktop
+            :session="result"
+            :api="api"
+            :name="state.peers[result.id]?.name"
+            @end="close"
+          />
+        </template>
         <template v-else-if="dialog === '连接已建立'"
           ><a
             v-if="result.plugin === 'http'"
@@ -1163,7 +1252,7 @@ onUnmounted(() => {
               (
                 {
                   ssh: "将获准设备连接到本机 OpenSSH 服务（22）。",
-                  rdp: "需要已有的 RDP 服务（3389），系统负责验证登录账号。",
+                  rdp: "共享本机已有的 RDP 服务。访问端使用浏览器连接，目标系统验证登录账号。",
                   ca: "仅允许已配对且获授权的设备申请指定账号的证书。请在本机 sshd 配置中信任此 CA 公钥后使用。",
                   http: "仅共享指定的本机 HTTP 服务。请确认该页面适合分享给获准设备。",
                   agent: "允许获准设备查看 Codex 和 Claude 的同名进程数量。",
@@ -1171,7 +1260,7 @@ onUnmounted(() => {
               )[selected.id]
             }}
           </p>
-          <label v-if="['http', 'ssh'].includes(selected.id)"
+          <label v-if="['http', 'ssh', 'rdp'].includes(selected.id)"
             >本机 {{ selected.id.toUpperCase() }} 端口<input
               v-model.number="httpPort"
               type="number"
@@ -1193,8 +1282,39 @@ onUnmounted(() => {
               ><code>{{ selected.active.publicKey }}</code
               ><button @click="copy(selected.active.publicKey)">
                 复制 CA 公钥
-              </button></template
-            >
+              </button>
+              <p v-if="!localSsh?.active">
+                本机 SSH 插件未启动，无法接收终端连接。
+              </p>
+              <p v-if="!caAccounts.length">
+                请先在访问权限中选择设备并授权登录账号。
+              </p>
+              <button
+                v-for="user in caAccounts"
+                @click="
+                  run(async () => {
+                    caStatus = await api('caStatus', { account: user });
+                  })
+                "
+              >
+                检查 {{ user }} 的 CA 信任
+              </button>
+              <div v-if="caStatus" :class="{ error: !caStatus.trusted }">
+                {{ caStatus.account }} · 本机默认 sshd 配置（来源 127.0.0.1）<br />
+                {{
+                  caStatus.trusted
+                    ? "已信任本网络 CA"
+                    : !caStatus.pubkey
+                      ? "公钥认证未开启"
+                      : caStatus.configured
+                        ? "已设置信任文件，但未包含本网络 CA"
+                        : "未为此账号配置 TrustedUserCAKeys"
+                }}
+                <p v-if="!caStatus.trusted && caStatus.password">
+                  可以在访问端取消勾选证书，改用系统密码登录。
+                </p>
+              </div>
+            </template>
             <p v-if="selected.active.port">
               正在共享 127.0.0.1:{{ selected.active.port }}
             </p>

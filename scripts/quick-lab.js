@@ -34,10 +34,7 @@ async function run(name,file,args) {
 const suite=['--test','--test-concurrency=1',...(all ? ['test/*.test.js'] :
   ['test/control.test.js','test/planner.test.js','test/sink.test.js'])];
 const pending=[run(`Host ${process.platform} / Node.js`,process.execPath,suite)];
-const [engine,adb]=await Promise.all([
-  command('docker',['info','--format','{{.OSType}}'],10000).catch(()=>({})),
-  command('adb',['devices'],10000).catch(()=>({})),
-]);
+const engine=await command('docker',['info','--format','{{.OSType}}'],10000).catch(()=>({}));
 if(engine.stdout?.trim()==='linux') {
   const labImage=process.env.ICTP_TEST_IMAGE || 'ictp2p-node:wan-lab';
   const mounts=['run','--rm','--network=none','-v',`${resolve(root,'src')}:/app/src:ro`,
@@ -51,9 +48,7 @@ if(engine.stdout?.trim()==='linux') {
   record('Linux Docker / SSH CA','FAIL','Linux Docker engine unavailable');
 }
 await Promise.all(pending);
-const connected=adb.stdout?.split(/\r?\n/).filter(line=>/^\S+\s+device$/.test(line)).length || 0;
-record('Android VPN','SKIP',connected ? `${connected} device(s) connected, no ICTP2P APK yet` :
-  'No authorized device or emulator, no ICTP2P APK yet');
+record('Android VPN','SKIP','Android testing deferred');
 record('Windows service / driver','SKIP','Requires an isolated clean Windows installation');
 record('WireGuard / double NAT','SKIP','Run npm run test:wan for the separate network lab');
 mkdirSync(resolve(root,'artifacts'),{recursive:true});

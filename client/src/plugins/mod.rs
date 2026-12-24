@@ -10,7 +10,7 @@ mod ssh;
 use crate::sdk::{Builtin, Manifest, Plugin};
 pub use agent::agents;
 use anyhow::Context;
-pub use ssh::{account, login_key};
+pub use ssh::{account, login_key, trust_status};
 // Only device services may be granted to peers or opened over the TLS gateway.
 pub fn device_service(id: &str) -> Result<&'static dyn Plugin> {
     match PLUGINS
