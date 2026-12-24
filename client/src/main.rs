@@ -70,7 +70,7 @@ impl PluginHost {
             let peer = cfg.peers.get_mut(&id).context("设备不存在")?;
             let grants: BTreeMap<String, String> = serde_json::from_value(body["grants"].clone())?;
             for (id, scope) in &grants {
-                ensure!(plugins::get(id).is_ok(), "插件不存在");
+                plugins::device_service(id)?;
                 if id == "ca" {
                     plugins::account(scope)?;
                     ensure!(grants.contains_key("ssh"), "请先允许 SSH");
@@ -147,12 +147,15 @@ impl Client {
             ensure!(entry["id"] == plugin.id, "Plugin ID mismatch");
             entry["name"] = json!(plugin.name);
             entry["action"] = json!(plugin.action);
-            entry["active"] = json!(h.services.get(plugin.id).map(|v| &v.0));
+            let (access, active) = match plugin.implementation {
+                sdk::Builtin::Device(_) => ("device", h.services.get(plugin.id).map(|v| &v.0)),
+                sdk::Builtin::Download => ("token", v.get("download")),
+            };
+            entry["access"] = json!(access);
+            entry["active"] = json!(active);
             catalog.push(entry);
         }
         v["plugins"] = Value::Array(catalog);
-        v["downloadManifest"] =
-            serde_json::from_str(include_str!("../../plugins/download/plugin.json"))?;
         v["sessions"] = json!(h.sessions.values().map(|v| &v.0).collect::<Vec<_>>());
         Ok(v)
     }
@@ -209,6 +212,7 @@ async fn action(app: App, op: &str, d: Value) -> Result<Value> {
         }
         "enable" | "disable" => {
             let id = d["plugin"].as_str().context("请选择插件")?;
+            let service = plugins::device_service(id)?;
             let mut h = app.host.lock().await;
             if op == "enable" {
                 ensure!(h.connected.is_some(), "请先连接网络。");
@@ -224,10 +228,7 @@ async fn action(app: App, op: &str, d: Value) -> Result<Value> {
                         .values()
                         .filter_map(|v| v.0["port"].as_u64().map(|p| p as u16)),
                 );
-                let cfg = plugins::get(id)?
-                    .handler
-                    .start(&d, &app.dir, &reserved)
-                    .await?;
+                let cfg = service.start(&d, &app.dir, &reserved).await?;
                 h.services
                     .insert(id.into(), (cfg, CancellationToken::new()));
             } else if let Some((_, stop)) = h.services.remove(id) {

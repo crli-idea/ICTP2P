@@ -1,6 +1,7 @@
 name: ictp-android-lab
 services:
   android:
+    restart: unless-stopped
     image: ictp-android:api30
     build:
       context: ./scripts/android-lab

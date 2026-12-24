@@ -685,10 +685,10 @@
         <div class="row"><dt>业务回归</dt><dd><code>npm.cmd run test:matrix</code> 在两个系统内分别执行全部 Node.js 用例，覆盖网络方向失效、汇聚节点掉线及续传。两个系统各自通过后，仍需单独测试跨系统互联。</dd></div>
         <div class="row"><dt>下载包互通</dt><dd>同机运行 Windows ZIP 的本地面板和 Linux x64 命令行。手动配对后，Linux 容器在无额外权限下向 Windows 发送 64 块，32 MiB 落盘内容一致。Windows 双进程的局域网直连和手动配对各验证了 2 MiB。两地真机仍待验证。</dd></div>
         <div class="row"><dt>双 NAT 直传</dt><dd><code>npm.cmd run test:wan</code> 重新创建网关与节点。校验 32 MiB 文件和直连隧道的收包增量，并检查 control 的 WireGuard 隧道双向流量低于本次实验预算 64 KiB。此数值不包含 HTTP 登记流量。</dd></div>
-        <div class="row"><dt>Windows · 部分完成</dt><dd>已在宿主机跑业务测试。还需在干净的 Windows 虚拟机测试服务和网卡首次安装、重启后自动入网、SSH 登录与卸载恢复。</dd></div>
+        <div class="row"><dt>Windows · 插件测试</dt><dd><a href="http://127.0.0.1:18006/">打开 Windows 测试桌面</a>。Windows 10 x64 虚拟机已运行静态链接的客户端，验证六个内置插件默认关闭、Agent 进程查询、EasyTier 启动和下载启停。停止下载时虚拟网络保持运行。测试机使用已有评估镜像，许可证已过期，无法保证长期在线。</dd></div>
         <div class="row"><dt>Linux · 容器验证</dt><dd>已有独立 WireGuard 双 NAT 实验。还需把独立签发模块接入组网原型，用真实 OpenSSH 验证授权、过期及撤权后的新连接。</dd></div>
         <div class="row"><dt>Iroh · SSH CA</dt><dd><code>npm.cmd run test:iroh-ssh</code> 在隔离网络中运行两个容器。A 的 SSH 客户端经 dumbpipe 和 Iroh 直达 B，再由 B 转给本机 OpenSSH。已验证裸公钥和来源地址不符的证书均被拒绝，符合回环来源的 5 分钟证书登录成功。撤权后 CA 拒绝新签发。回环地址只能识别本地转发进程的网络来源，正式接入仍需绑定远端 Endpoint ID 与 SSH 授权。</dd></div>
-        <div class="row"><dt>Android · 系统测试</dt><dd><a href="../compose.android-lab.yaml">Android Compose</a> 在 Linux 容器里运行 Android 11 x86_64 模拟器。通过<a href="http://127.0.0.1:18007/">本机网页</a>操作屏幕。使用 <code>npm.cmd run test:android</code> 检查开机、ADB、应用管理器、路由、TUN 设备和截图。<a href="../README.md#android-测试机">准备方法</a>。待实现 APK 后再验证 VPN 授权、路由恢复与下载，锁屏和蜂窝网络切换需要真机复测。</dd></div>
+        <div class="row"><dt>Android · 插件测试</dt><dd><a href="http://127.0.0.1:18007/">打开 Android 测试屏幕</a>。Android 11 x86_64 模拟器通过 shell 运行插件宿主和 Node.js，WebView 已显示面板。验证了内置清单、Agent 查询、EasyTier 启动和下载启停。尚未验证 APK、真机和两台模拟设备之间传输。<a href="../README.md#android-测试机">准备方法</a>。</dd></div>
         <div class="row"><dt>三端联合验收</dt><dd>各一台 Windows、Linux 和 Android 节点，验证 6 个方向的可达性和测速，轮换汇聚节点校验文件。单独验证跨组隔离、SSH 未授权拒绝、断网改派、控制服务离线与恢复。缺任何一端均记为未完成。</dd></div>
       </dl>
     </section>

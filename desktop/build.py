@@ -14,7 +14,11 @@ if not args.legacy:
     local=root/'artifacts/cargo/bin'
     if not shutil.which('cargo') and (local/'cargo.exe').exists():
         os.environ.update(CARGO_HOME=str(local.parent),RUSTUP_HOME=str(root/'artifacts/rustup'),PATH=str(local)+os.pathsep+os.environ['PATH'])
-    subprocess.run(['cargo','build','--release','--locked'],cwd=client,check=True)
+    # The portable ZIP also runs on clean Windows images without the VC++ runtime.
+    rust_env = os.environ.copy()
+    rust_env['RUSTFLAGS'] = (rust_env.get('RUSTFLAGS', '') + ' -C target-feature=+crt-static').strip()
+    subprocess.run(['cargo','build','--release','--locked','--target','x86_64-pc-windows-msvc'],
+                   cwd=client,env=rust_env,check=True)
     subprocess.run(['npm.cmd','ci','--no-audit','--no-fund'],cwd=client/'web',check=True)
     subprocess.run(['npm.cmd','run','build'],cwd=client/'web',check=True)
 deps, output = args.deps.resolve(), args.out.resolve()
@@ -78,7 +82,7 @@ with tempfile.TemporaryDirectory(prefix='ictp-win-') as tmp:
         shutil.copy2(root/'desktop/server.mjs',app)
     else:
         shutil.copytree(client/'web/dist',app/'panel',dirs_exist_ok=True)
-        shutil.copy2(client/'target/release/ictp-client.exe',app/'bin')
+        shutil.copy2(client/'target/x86_64-pc-windows-msvc/release/ictp-client.exe',app/'bin')
         shutil.copy2(client/'bridge.mjs',app)
     (app/'package.json').write_text('{"type":"module","private":true}\n',encoding='utf8')
     (stage/'使用说明.txt').write_text(((root/'desktop' if args.legacy else client)/'使用说明.txt').read_text(encoding='utf8'),encoding='utf-8-sig')

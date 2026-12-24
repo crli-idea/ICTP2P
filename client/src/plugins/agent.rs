@@ -7,7 +7,11 @@ pub async fn agents() -> Result<Value> {
     } else {
         cmd.args(["-A", "-o", "comm="]);
     }
-    let output = run(cmd).await?.to_ascii_lowercase();
+    let result = timeout(Duration::from_secs(15), cmd.output())
+        .await
+        .context("获取本机进程列表超时，请稍后重试。")??;
+    ensure!(result.status.success(), "无法读取本机进程列表。");
+    let output = String::from_utf8_lossy(&result.stdout).to_ascii_lowercase();
     let count = |name: &str| {
         output
             .lines()

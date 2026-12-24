@@ -20,10 +20,14 @@ pub trait Plugin: Sync {
     -> Task<'a, Value>;
     fn open<'a>(&'a self, call: Call<'a>) -> Task<'a, Response>;
 }
+pub enum Builtin {
+    Device(&'static dyn Plugin),
+    Download,
+}
 pub struct Manifest {
     pub manifest: &'static str,
     pub id: &'static str,
     pub name: &'static str,
     pub action: &'static str,
-    pub handler: &'static dyn Plugin,
+    pub implementation: Builtin,
 }

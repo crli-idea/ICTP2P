@@ -588,12 +588,13 @@ summary {
   }
 }
 
+.bundled {
+  margin: -6px 0 20px;
+}
 .version {
   display: inline-block;
   margin-top: 12px;
-  font:
-    12px Consolas,
-    monospace;
+  font-size: 12px;
 }
 .tile:has(.version) .go {
   top: 80px;

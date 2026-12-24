@@ -44,6 +44,14 @@ emulator -avd lab -port 5554 -no-window -no-audio -accel off \
   -feature -Vulkan -camera-front none -camera-back none -show-kernel \
   -qemu -accel tcg,thread=single -icount shift=2,sleep=on -rtc clock=vm &
 pid=$!
+# Only the prepared lab volume contains the optional plugin client.
+(
+  adb -s emulator-5554 wait-for-device
+  until [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do
+    sleep 10
+  done
+  adb -s emulator-5554 shell 'if test -f /data/local/tmp/ictp-app/panel.sh; then sh /data/local/tmp/ictp-app/panel.sh; fi'
+) &
 shutdown() {
   adb -s emulator-5554 emu kill >/dev/null 2>&1 || kill -TERM "$pid" 2>/dev/null || true
   wait "$pid" || true

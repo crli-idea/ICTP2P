@@ -8,7 +8,7 @@
 
 Windows 插件版解压 ZIP，双击 `ICTP2P.exe`，在「我的设备」连接虚拟网络。两台机器分别使用 `10.203.0.1` 和 `10.203.0.2`。一端生成组网密钥，另一端输入相同密钥。默认使用 EasyTier 用户态网络，无需安装 Tailscale。
 
-在两端交换名片并核对设备指纹。目标端在「插件中心」开启服务，在「访问权限」里选择设备授权。访问端点击已配对设备，查询可用功能。[插件目录](plugins/README.md) · [Windows 使用说明](client/使用说明.txt) · [客户端架构](docs/index.html#program)
+Windows 客户端自带 SSH 终端、SSH CA、远程桌面、HTTP 网页、Agent 状态和分布式下载。六个插件随客户端更新，默认关闭。在两端交换名片并核对设备指纹。目标端在「插件中心」开启服务，在「访问权限」里选择设备授权。访问端点击已配对设备，查询可用功能。[内置插件](plugins/README.md) · [Windows 使用说明](client/使用说明.txt) · [客户端架构](docs/index.html#program)
 
 协作下载需要另行启动下载插件。汇聚机复制下载令牌，协作节点输入该令牌及汇聚机虚拟地址。下载令牌和组网密钥分开使用。停止下载后组网继续运行。
 
@@ -126,6 +126,19 @@ Go 原型使用 [Control](cmd/control/main.go) 和 [Node](cmd/node/main.go)。`-
 
 Iroh SSH 实验可单独运行，需要 Docker Linux x64、Node.js 和 curl。首次运行下载并校验 dumbpipe 0.40.4、构建 Go 测试签发工具并准备 OpenSSH 镜像。两个端点只加入 Docker 内部网络，无宿主机端口映射。B 的 sshd 只监听 `127.0.0.1:2222`，A 通过 `127.0.0.1:2200` 进入 Iroh 通道。测试用项目的 `sshca` 模块在临时目录签发 5 分钟证书，并检查撤权后拒绝再次签发。目标看到的 TCP 来源是 B 本机的回环地址。实验中的回环限制无法识别远端设备，正式接入时还需验证 Iroh 端点身份并绑定 SSH 授权。此实验不会更改已有 SSH 服务或证书。
 
+## Docker 常驻测试机
+
+两个环境都使用 Docker Desktop 的 Linux 容器，内部运行独立的来宾系统。Windows 桌面在 <http://127.0.0.1:18006/>，安卓屏幕在 <http://127.0.0.1:18007/>。两个 Compose 文件都设置了 `restart: unless-stopped`，Docker 启动后会恢复此前运行的容器。手动停止后需要显式启动。容器状态为 running 时，来宾系统可能仍在开机。
+
+```powershell
+docker compose --env-file artifacts/vm/windows.env -f compose.windows-lab.yaml up -d
+docker compose -f compose.android-lab.yaml up -d
+```
+
+Windows 测试机需要本地的 `artifacts/vm/windows-eval.iso`，以及在 `artifacts/vm/windows.env` 中设置的 `ICTP_WINDOWS_PASSWORD`。保留 `windows-data` 和 `android-data` 数据卷。当前 Windows 评估版显示许可证已过期，不能保证系统持续在线。首次启动和解压时软件模拟会比较慢。
+
+在解压的 Windows 客户端 `app` 目录中，用 `bin\node.exe` 执行 [guest-plugins.mjs](scripts/guest-plugins.mjs) 可自检。测试使用临时身份和单独端口，检查插件清单、Agent 查询、组网启动及下载停止后组网保持。跨设备测试见[插件目录](plugins/README.md)。
+
 ## Android 测试机
 
 在项目根目录运行。首次准备使用 Python 3.11+ 和 curl 下载 Google 的 Linux 模拟器、平台工具及 Android 11 x86_64 系统镜像，校验后保存在 `artifacts/vm/android`。Docker Desktop 使用 Linux 容器。
@@ -136,7 +149,9 @@ docker compose -f compose.android-lab.yaml up -d --build
 docker compose -f compose.android-lab.yaml ps
 ```
 
-浏览器打开 <http://127.0.0.1:18007/>。容器状态为 `healthy` 且安卓网络就绪后运行 `npm.cmd run test:android`。测试会让安卓向所在 Linux 容器发起 HTTP 请求，并保存 `artifacts/vm/android-screen.png`。ICTP2P 的 APK、VPN 入网和分布式下载仍需单独验证。
+浏览器打开 <http://127.0.0.1:18007/>。容器状态为 `healthy` 且安卓网络就绪后运行 `npm.cmd run test:android`。测试会让安卓向所在 Linux 容器发起 HTTP 请求，并保存 `artifacts/vm/android-screen.png`。
+
+当前已准备的模拟器数据卷使用 `/data/local/tmp/ictp-app` 中的 x86_64 musl 客户端、EasyTier 及实验用 Node 运行时，通过 WebView 访问本机页面。运行 `adb -s 127.0.0.1:15555 shell sh /data/local/tmp/ictp-app/panel.sh --test` 可独立复测。新建空数据卷只包含模拟器。实验构建在 `client/web` 下使用 `npm exec -- vite build --mode android-lab`。此测试没有安装 APK，也未验证安卓真机、系统 VPN 或跨设备下载。
 
 ```powershell
 adb connect 127.0.0.1:15555

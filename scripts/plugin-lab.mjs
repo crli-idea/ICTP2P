@@ -94,6 +94,13 @@ async function device(i) {
     ).status,
     403,
   );
+  const offline = await call("state");
+  assert.equal(offline.network, null);
+  assert.deepEqual(
+    offline.plugins.map((p) => p.id).sort(),
+    ["agent", "ca", "download", "http", "rdp", "ssh"],
+  );
+  assert.ok(offline.plugins.every((p) => !p.active && p.version));
   await call("connect", {
     secret,
     ip: `10.203.0.${i}`,
@@ -127,6 +134,8 @@ try {
   await a("pair", { code: B.code });
   await assert.rejects(open("list"));
   await b("pair", { code: A.code });
+  await assert.rejects(b("grant", { id: A.id, grants: { download: "allow" } }));
+  await assert.rejects(b("enable", { plugin: "download" }));
   assert.deepEqual((await open("list")).services, {});
   await b("enable", { plugin: "http", port: page.address().port });
   await assert.rejects(open("http"));
@@ -219,6 +228,10 @@ AllowUsers tester`,
     }
   }
   await a("download", { role: "coordinator", up: 100, down: 300, allow: true });
+  const download = (await a("state")).plugins.find((p) => p.id === "download");
+  assert.equal(download.access, "token");
+  assert.equal(download.active.role, "coordinator");
+  assert.ok(!("token" in download.active));
   const { token } = await a("token");
   await b("download", {
     role: "agent",
@@ -231,7 +244,9 @@ AllowUsers tester`,
   await waitFor(async () => (await b("state")).download.registered);
   await b("stop");
   await a("stop");
-  assert.ok((await a("state")).network.peers.some((p) => p.direct));
+  const stopped = await a("state");
+  assert.equal(stopped.plugins.find((p) => p.id === "download").active, null);
+  assert.ok(stopped.network.peers.some((p) => p.direct));
   console.log("Download registration, stop without disconnect passed");
   await b("forget", { id: A.id });
   await assert.rejects(open("list"));

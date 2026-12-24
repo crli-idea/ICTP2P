@@ -156,7 +156,13 @@ export async function startMesh(settings) {
     if (sshAlias) ssh=await forwardDiscovery(sshAlias,sshPort);
   }
   catch(error) { ws?.close();await clean(); throw error; }
-  const args = ['--rpc-portal',rpc,'--disable-env-parsing','--config-file',file];
+  // The Android shell cannot bind EasyTier's RPC socket to a specific interface.
+  // Keep the lab-only listener restricted to loopback clients by EasyTier's ACL.
+  const emulator = process.platform === 'linux' && process.env.ICTP_ANDROID_LAB === '1';
+  const portal = emulator
+    ? ['--rpc-portal',rpc.replace(loopback,'0.0.0.0'),'--rpc-portal-whitelist','127.0.0.1/32']
+    : ['--rpc-portal',rpc];
+  const args = [...portal,'--disable-env-parsing','--config-file',file];
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(ET_|ICTP_)/i.test(key)));
   const core = spawn(join(binDir,program('easytier-core')),args,{
     windowsHide:true,stdio:'ignore',env,
@@ -179,7 +185,7 @@ export async function startMesh(settings) {
   async function cli(...command) {
     if (dead || closing) throw Error('EasyTier 已停止。');
     const {stdout} = await execute(join(binDir,program('easytier-cli')),
-      ['-p',rpc,'-o','json',...command],{env,windowsHide:true,timeout:3500});
+      ['-p',rpc,'-o','json',...command],{env,windowsHide:true,timeout:emulator ? 10000 : 3500});
     return stdout;
   }
   const peers = async () => JSON.parse(await cli('peer'));
@@ -213,7 +219,7 @@ export async function startMesh(settings) {
     return fetch(origin+dst.pathname+dst.search,{...init,redirect:'error'});
   }
   try {
-    const until = Date.now()+15000;
+    const until = Date.now()+(emulator ? 27000 : 15000);
     let ready = false;
     while (!dead && Date.now() < until) {
       const rows = await peers().catch(() => []);

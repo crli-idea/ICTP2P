@@ -82,37 +82,27 @@ const desc: any = {
   agent: "查看 Codex 和 Claude 进程",
   download: "协作下载或汇聚文件",
 };
-const labels: any = {
-  ssh: "SSH 终端",
-  rdp: "远程桌面",
-  http: "HTTP 网页",
-  agent: "Agent 状态",
-  ca: "SSH CA",
-  download: "分布式下载",
-};
 const peer = computed(() => state.value?.peers[device.value]),
   net = computed(() => state.value?.network);
 const link = (p: any) => net.value?.peers.find((item: any) => item.ip === p.ip);
 const online = computed(() =>
   peer.value ? link(peer.value)?.direct : !!net.value,
 );
-const plugins = computed<any[]>(() => [
-  ...(state.value?.plugins || []),
-  {
-    ...state.value?.downloadManifest,
-    id: "download",
-    name: "分布式下载",
-    active: state.value?.download,
-  },
-]);
+const plugins = computed<any[]>(() => state.value?.plugins ?? []);
+const labels = computed(() =>
+  Object.fromEntries(plugins.value.map((p) => [p.id, p.name])),
+);
+const services = computed(() =>
+  plugins.value.filter((p) => p.access === "device"),
+);
 const visible = computed(() =>
   peer.value
-    ? plugins.value.filter((p) => p.id in remote.value && p.id !== "ca")
+    ? services.value.filter((p) => p.id in remote.value && p.id !== "ca")
     : plugins.value,
 );
 let timer: number,
   toastTimer: number,
-  seq = 0,
+  refreshing: Promise<void> | undefined,
   term: Terminal | undefined,
   socket: WebSocket | undefined;
 async function api(name: string, d: any = {}) {
@@ -130,13 +120,15 @@ async function api(name: string, d: any = {}) {
   return data;
 }
 async function refresh() {
-  const id = ++seq;
-  try {
-    const s = await api("state");
-    if (seq === id) state.value = s;
-  } catch (e: any) {
-    if (!exited.value) error.value = e.message;
+  if (refreshing) {
+    await refreshing;
+    if (!busy.value) return;
   }
+  refreshing = api("state")
+    .then((s) => { state.value = s; })
+    .catch((e) => { if (!exited.value) error.value = e.message; })
+    .finally(() => { refreshing = undefined; });
+  await refreshing;
 }
 function tell(s: string) {
   notice.value = s;
@@ -504,7 +496,7 @@ onUnmounted(() => {
                 peer
                   ? "对方允许的操作"
                   : tab === "plugins"
-                    ? "插件中心"
+                    ? "内置插件"
                     : "本机插件"
               }}
             </h2>
@@ -514,9 +506,13 @@ onUnmounted(() => {
                 : `${plugins.filter((p) => p.active).length} / ${plugins.length} 已开启`
             }}</span>
           </div>
+          <p class="bundled" v-if="tab === 'plugins'">
+            以下插件已随客户端安装，按需开启。更新客户端时会一并更新。
+          </p>
           <div class="cards">
             <button
               v-for="p in visible"
+              :key="p.id"
               :class="['tile', p.id]"
               @click="peer ? remoteAction(p.id) : configure(p)"
             >
@@ -529,7 +525,7 @@ onUnmounted(() => {
               <strong>{{ p.name }}</strong>
               <p>{{ desc[p.id] }}</p>
               <small v-if="tab === 'plugins'" class="version"
-                >v{{ p.version }} ? {{ p.permission }}</small
+                >v{{ p.version }} · {{ p.access === "device" ? "按设备授权" : "下载令牌" }}</small
               ><ChevronRight class="go" />
             </button>
           </div>
@@ -673,7 +669,7 @@ onUnmounted(() => {
           ><strong>{{ peer.name }} · {{ peer.ip }}</strong
           ><code>{{ device }}</code>
           <p>选择允许它在本机使用的服务。共享插件也需要开启。</p>
-          <div v-for="p in state.plugins">
+          <div v-for="p in services" :key="p.id">
             <label class="check"
               ><input
                 type="checkbox"

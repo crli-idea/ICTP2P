@@ -95,7 +95,7 @@ async fn dispatch(
         config: cfg,
         grants: allowed,
     };
-    let mut local = match plugins::get(plugin)?.handler.open(call).await? {
+    let mut local = match plugins::device_service(plugin)?.open(call).await? {
         crate::sdk::Response::Data(data) => return send(tls, data).await,
         crate::sdk::Response::Stream(stream) => stream,
     };
@@ -109,7 +109,12 @@ async fn request(
     port: u16,
     payload: Value,
 ) -> Result<(Value, Outgoing<TcpStream>)> {
-    timeout(WAIT, async {
+    let wait = if payload["plugin"] == "agent" {
+        Duration::from_secs(20)
+    } else {
+        WAIT
+    };
+    timeout(wait, async {
         let socket = TcpStream::connect(("127.0.0.1", port)).await?;
         let mut tls = app
             .identity

@@ -7,51 +7,64 @@ use tokio::{net::TcpStream, process::Command, time::timeout};
 mod agent;
 mod port;
 mod ssh;
-use crate::sdk::Manifest;
+use crate::sdk::{Builtin, Manifest, Plugin};
 pub use agent::agents;
 use anyhow::Context;
 pub use ssh::{account, login_key};
-pub fn get(id: &str) -> Result<&'static Manifest> {
-    PLUGINS
+// Only device services may be granted to peers or opened over the TLS gateway.
+pub fn device_service(id: &str) -> Result<&'static dyn Plugin> {
+    match PLUGINS
         .iter()
         .find(|m| m.id == id)
-        .context("Unknown plugin")
+        .map(|m| &m.implementation)
+    {
+        Some(Builtin::Device(handler)) => Ok(*handler),
+        Some(Builtin::Download) => bail!("请在分布式下载中设置角色和下载令牌。"),
+        None => bail!("插件不存在。"),
+    }
 }
-pub static PLUGINS: [Manifest; 5] = [
+pub static PLUGINS: [Manifest; 6] = [
     Manifest {
         id: "ssh",
         manifest: include_str!("../../../plugins/ssh/plugin.json"),
         name: "SSH 终端",
         action: "登录",
-        handler: &port::Port("ssh"),
+        implementation: Builtin::Device(&port::Port("ssh")),
     },
     Manifest {
         id: "ca",
         manifest: include_str!("../../../plugins/ca/plugin.json"),
         name: "SSH CA",
         action: "签发证书",
-        handler: &ssh::Ca,
+        implementation: Builtin::Device(&ssh::Ca),
     },
     Manifest {
         id: "rdp",
         manifest: include_str!("../../../plugins/rdp/plugin.json"),
         name: "远程桌面",
         action: "连接桌面",
-        handler: &port::Port("rdp"),
+        implementation: Builtin::Device(&port::Port("rdp")),
     },
     Manifest {
         id: "http",
         manifest: include_str!("../../../plugins/http/plugin.json"),
         name: "HTTP 网页",
         action: "访问网页",
-        handler: &port::Port("http"),
+        implementation: Builtin::Device(&port::Port("http")),
     },
     Manifest {
         id: "agent",
         manifest: include_str!("../../../plugins/agent/plugin.json"),
         name: "Agent 状态",
         action: "查看进程",
-        handler: &agent::Agent,
+        implementation: Builtin::Device(&agent::Agent),
+    },
+    Manifest {
+        id: "download",
+        manifest: include_str!("../../../plugins/download/plugin.json"),
+        name: "分布式下载",
+        action: "协作下载",
+        implementation: Builtin::Download,
     },
 ];
 
