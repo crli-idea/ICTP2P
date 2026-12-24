@@ -468,7 +468,7 @@
         <h3 id="web-status">Web 应用的目标与现状</h3>
         <dl>
           <div class="row"><dt>服务端管理</dt><dd>Rust + Axum 提供管理页面、登录和入网服务。可修改网络名称，设备详情显示同网成员。<a href="https://et.1663543.xyz/#/h">管理首页</a>提供扫码组网摘要。<a href="https://et.1663543.xyz/#/h/deviceList">设备列表</a>与<a href="https://et.1663543.xyz/#/h/networks">网络列表</a>支持双向查询。最近同步只表明客户端联系过服务器。</dd></div>
-          <div class="row"><dt>软件更新</dt><dd>0.3.2 起两端独立从 <a href="https://github.com/crli-idea/ICTP2P/releases/latest">GitHub Releases</a> 获取签名清单和 Windows 安装包。客户端验证签名、文件长度和 SHA-256，更新流量不经过组网服务器。</dd></div>
+          <div class="row"><dt>软件更新</dt><dd>Windows 0.3.6 起默认在启动时从 <a href="https://github.com/crli-idea/ICTP2P/releases/latest">GitHub Releases</a> 检查并安装新版。客户端验证签名、文件长度和 SHA-256，原地安装并重启。新版控制台未能启动时会尝试恢复旧版。可在「检查更新」中关闭自动更新，改用「更新并重启」。</dd></div>
           <div class="row"><dt>Web SSH</dt><dd>目标端在「插件中心 → 内置 SSH」开启本机共享，再到「访问权限」授权来源设备。发起端从 0.3.4 起可直接在同一插件内选择目标设备，点击「打开终端」。也可以从设备页连接。双方无需安装系统 OpenSSH 或监听 22 端口。旧 SSH 权限不会自动继承。</dd></div>
           <div class="row"><dt>切换浏览器</dt><dd>侧栏「在其他浏览器打开」可生成 60 秒有效的一次性链接，在同一电脑的其他浏览器打开插件中心。该链接可管理整个本机客户端。每个终端由打开它的页面独立使用。</dd></div>
           <div class="row"><dt>Web 远程桌面</dt><dd>0.3.1 通过 IronRDP 连接目标设备已有的 RDP 服务（默认 127.0.0.1:3389）。两项都无需在公网放行服务端口。已用 Windows 本机 Chrome 连接 Linux 容器中的 xrdp，点击登录、在图形终端中创建文件，撤权后断开。Windows 作为远程桌面目标仍待验证。</dd></div>

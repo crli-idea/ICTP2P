@@ -86,6 +86,7 @@ Windows 的整套测试程序统一解压到 `artifacts/web-test/ICTP2P`，每�
 | `cargo test --locked --manifest-path cmd/registry/Cargo.toml` | 邀请到期、重复使用与审批权限等服务端逻辑 |
 | `npm.cmd --prefix client/web ci` 后运行 `npm.cmd --prefix client/web run build` | 前端类型检查与打包 |
 | `python desktop/build.py` | Windows 便携包构建 |
+| `python scripts/windows-update-lab.py` | 使用临时启动器验证 Windows 更新程序。损坏包、越界路径应在退出前被拒绝，正常包原地安装，启动失败时回滚并启动原版本 |
 | `python -m zipfile -e artifacts/ICTP2P-Windows-x64.zip artifacts/web-test` | 准备独立测试目录 |
 | `node scripts/invite-lab.mjs artifacts/web-test/ICTP2P/app` | 双客户端入网、授权隔离、重启和移除。默认连接线上服务，设置 `ICTP_REGISTRY` 可切换到本地测试服务 |
 | `node scripts/plugin-lab.mjs --native-ssh` | 在 Windows Edge 生成一次性链接，用 Chrome 验证登录和拒绝重复使用，从插件中心连接设备，核实账号、终端尺寸、撤权和拒绝重连 |
@@ -96,3 +97,9 @@ Windows 的整套测试程序统一解压到 `artifacts/web-test/ICTP2P`，每�
 | `npm.cmd test` | Node.js 下载、调度和组网相关回归 |
 
 浏览器测试要求本机安装 Chrome，先在 `client/web` 安装开发依赖。两个客户端都在 Windows 本机运行，Linux 容器仅提供服务。验收记录请写明发起端与目标端系统、浏览器、网络环境、实际完成的操作和仍需外部工具的步骤。不要把本机管理令牌、邀请链接或登录凭据写进记录。
+
+### Windows 更新
+
+`groups.rs` 在根客户端启动时通知 `registry.mjs` 检查版本。自动更新开关保存在用户数据目录的 `auto-update`，仅在启动时检查一次。手动更新和自动更新共用下载逻辑。浏览器不能指定安装路径、下载地址或校验值。
+
+`Updater.cs` 使用程序目录内独立的临时目录，重新校验 ZIP 后解压。准备就绪才通知 `Launcher.cs` 通过本机接口正常退出。更新程序备份并替换包内文件，等待新启动器确认本机页面能响应。替换或启动失败时恢复已备份的文件，并尝试重新打开旧版。更新后的首次启动跳过检查，防止回滚后立刻重试。正式发布前还要用实际便携包验证重启、目录不变及配置恢复。

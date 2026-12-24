@@ -1,4 +1,4 @@
 {
-  "manifest": "{\"version\":\"0.3.4\",\"sha256\":\"8551e2f6c2edf82cc763fe57f26cb3071f209e953f5e96d0cd75bce979fa9436\",\"size\":56916264,\"notes\":\"内置 SSH 支持从插件中心选择设备，直接打开网页终端。本机无需开启共享即可发起连接。设备页保留 SSH 入口和授权指引。新增「在其他浏览器打开」，可用 60 秒有效的一次性链接在同一台电脑上切换浏览器。\"}",
-  "signature": "FUwxxknVv4ohzLXjQ9CX4JU7SWsn6Bv1hW8OFI-x6GT3r82AQhzw9aOkVqxrucgAVr40UKdybxBAW8U0MsG5DQ"
+  "manifest": "{\"version\":\"0.3.6\",\"sha256\":\"91e5de770aba393ed6997a23be34ddefb1495cee9c108d4943b94906526f640d\",\"size\":56930188,\"notes\":\"Windows 便携版从 0.3.6 起默认在启动时检查并安装更新。新版会自动校验、原地替换、重启并打开控制台，保留身份、网络和授权。可在「检查更新」中关闭自动更新，改用「更新并重启」。0.3.4 及更早版本请最后一次退出并覆盖安装。\"}",
+  "signature": "NoGRlGff7-gEzfiGX9X11O13gGYOry-Zub4ExVN6tCdAMRnPchc8sj7tGRvqqAtI_iJi4maNZ3VLZlJbFADSAQ"
 }
