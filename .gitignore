@@ -8,5 +8,6 @@
 .DS_Store
 __pycache__/
 /client/target/
+/cmd/registry/target/
 /client/web/dist/
 /client/web/node_modules/

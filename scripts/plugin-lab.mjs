@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
-const cwd = resolve(process.argv[2] || "artifacts/plugin-lab/app");
+const cwd = resolve(process.argv.slice(2).find(arg => !arg.startsWith("--")) || "artifacts/web-test/ICTP2P/app");
 const dir = await mkdtemp(join(tmpdir(), "ictp-plugin-"));
 const secret = randomBytes(32).toString("hex");
 const host =

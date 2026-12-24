@@ -10,7 +10,7 @@ import {spawn} from 'node:child_process';
 import {startEasyTier} from '../src/easytier.js';
 import {peerRequest} from '../src/common.js';
 
-const binDir = process.env.ICTP_ET_BIN || 'bin';
+const binDir = process.env.ICTP_ET_BIN || (process.platform === 'win32' ? 'artifacts/web-test/ICTP2P/app/bin' : 'bin');
 const secret = randomBytes(32).toString('hex');
 const token = randomBytes(24).toString('hex');
 const dir = await mkdtemp(join(tmpdir(),'ictp-et-'));

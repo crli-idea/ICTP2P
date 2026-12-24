@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import assert from "node:assert/strict";
-const cwd = resolve(process.argv[2]);
+const cwd = resolve(process.argv[2] || "artifacts/web-test/ICTP2P/app");
 const dir = await mkdtemp(join(tmpdir(), "ictp-net-"));
 const sessions = new Set();
 async function start(name) {

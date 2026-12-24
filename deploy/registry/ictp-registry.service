@@ -1,5 +1,5 @@
 [Unit]
-Description=ICTP2P enrollment, updates and EasyTier Web gateway
+Description=ICTP2P Rust network registry and web console
 After=network-online.target
 
 [Service]
@@ -9,8 +9,6 @@ Restart=always
 RestartSec=3
 UMask=0077
 NoNewPrivileges=yes
-Environment=GOMEMLIMIT=48MiB
-Environment=GOMAXPROCS=2
 
 [Install]
 WantedBy=default.target

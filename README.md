@@ -21,12 +21,14 @@
 
 | 功能 | 现状和缺口 |
 | --- | --- |
-| 服务端网络与设备 | 管理员在[设备列表](https://et.1663543.xyz/#/h/deviceList)查看每台设备所属的网络，或在[网络列表](https://et.1663543.xyz/#/h/networks)查看成员。点击名称可双向查询。ICTP2P 和 EasyTier 原生托管记录分开统计 |
+| 服务端网络与设备 | 管理员在[设备列表](https://et.1663543.xyz/#/h/deviceList)查看每台设备所属的网络，或在[网络列表](https://et.1663543.xyz/#/h/networks)查看成员。点击名称可双向查询。支持重命名网络，设备详情同时显示同网成员 |
 | Web SSH 与 SSH CA | Windows 0.3.1 支持在浏览器内通过系统密码或 CA 短期证书登录。目标端要开启 SSH 插件和 sshd，并授权来源设备。CA 模式还需授权账号和配置 CA 信任 |
 | 远程桌面 | 0.3.1 增加浏览器 RDP 登录、画面和键鼠交互，需目标端已运行可登录的 RDP 服务。仍可使用 `mstsc` |
 | HTTP 网页 | 在浏览器打开目标设备授权的本机网站 |
 | Agent 状态 | 可查看 Codex 和 Claude 进程数量，尚无会话管理和 A2A 操作 |
 | 协作下载 | 下载面板支持有向测速、分块、选路和汇聚。当前使用独立下载令牌 |
+
+SSH 与 RDP 插件通过用户态网络把会话送到目标设备。目标端插件分别连接本机 `127.0.0.1:22` 和 `127.0.0.1:3389`（端口可配置）。发起端无需运行这两个服务，双方无需在路由器或云安全组放行这两个端口。SSH CA 用于账号认证，实际终端由 sshd 创建，图形桌面由目标端 RDP 服务提供。
 
 **已登记、最近同步、P2P 直连、插件可用是四种不同的状态。** 服务器显示“同步正常”只说明客户端最近联系过协调服务。连接失败时，先在本机查看直连状态，再检查目标端是否启动相应插件、允许本设备访问，以及目标系统是否接受登录。[按现象排查 SSH](DEVELOPMENT.md#ssh-在浏览器完成登录)
 
@@ -66,7 +68,7 @@ EasyTier 默认启用 QUIC Proxy，可在面板取消勾选或传 `--no-quic`。
 
 ### 构建和验证
 
-从源码运行时，先执行 `python desktop/easytier_dist.py windows-x86_64 artifacts/et-win`，再设置 `$env:ICTP_ET_BIN='artifacts/et-win'`。Linux 和 macOS 可选 `linux-x86_64`、`linux-aarch64`、`macos-x86_64`、`macos-aarch64`。工具核验 EasyTier 2.7.2 官方发布包的 SHA-256，安装独立核心和 CLI。
+Windows 本机验收时，将整个测试 ZIP 解压到 `artifacts/web-test`，程序始终从 `artifacts/web-test/ICTP2P` 运行，使用包内的核心。更新时先退出该测试程序，再原地替换。Linux 和 macOS 可选 `linux-x86_64`、`linux-aarch64`、`macos-x86_64`、`macos-aarch64`。工具核验 EasyTier 2.7.2 官方发布包的 SHA-256，安装独立核心和 CLI。
 
 | 命令 | 验证内容 |
 |---|---|
@@ -79,39 +81,29 @@ EasyTier 默认启用 QUIC Proxy，可在面板取消勾选或传 `--no-quic`。
 
 首次接入当前站点，执行 `ssh -t aliyun "bash ~/.local/share/ictp-seed/enable-https.sh"`。脚本向 `all.1663543.xyz` 的 TLS 配置增加精确路径 `/ictp/seed`，备份并检查配置，重载后验证证书、首页和 WebSocket 升级，失败时恢复。其他站点将 [seed.nginx](deploy/easytier/seed.nginx) 放在已有 HTTPS `server` 中，按域名修改客户端地址。普通浏览器直接访问此路径返回 426。用 `systemctl --user status ictp-seed` 查看服务，`systemctl --user disable --now ictp-seed` 停用。
 
-### EasyTier 官方管理后台
+### ICTP2P 管理后台
 
-访问 [EasyTier Web](https://et.1663543.xyz/)，使用 `admin` 登录。首次部署后，在有服务器 SSH 权限的终端运行 `ssh aliyun "cat ~/.local/share/ictp-web/admin-password"` 查看初始密码。网页改密后，以新密码为准。公开注册已禁用。
+[网络控制台](https://et.1663543.xyz/#/h)由 [Rust 服务端](cmd/registry/src/main.rs) 提供。总览、设备详情和网络列表读取相同的成员记录。点击设备可查看同网成员，点击网络旁的「重命名」可修改客户端显示的网络名。设备同步不代表它已与其他设备直连。服务重启后，最近同步时间会在设备再次联系服务器时更新。
 
-在上述引导服务已运行、域名已解析到该服务器的情况下，按顺序执行以下命令。脚本针对本项目的 Debian、Nginx 和服务导航配置，使用引导服务安装时已校验的 Linux x64 发布包。
+运行 `python deploy/registry/publish.py aliyun`，用 Linux Docker 构建并安装用户级 `ictp-registry.service`。也可以用 `--binary` 指定已验收的 Linux x64 服务端。Nginx 在 HTTPS 443 接收请求，转发到 `127.0.0.1:11211`，保留 Host 并覆盖 X-Forwarded-For。无需 EasyTier Web。`ictp-seed` 仅提供组网引导。
 
-```powershell
-python deploy/easytier/web/publish.py aliyun
-ssh aliyun "bash ~/.local/share/ictp-web/connect-seed.sh"
-ssh -t aliyun "bash ~/.local/share/ictp-web/enable-https.sh"
-```
-
-Nginx 通过 HTTPS 443 提供页面。后台和配置服务仅在主机回环地址分别映射 TCP 11211、22020。`ictp-seed` 通过独立的 Podman 网络上报状态，启动参数控制它的引导网络。仅使用 WSS 引导的下载客户端不会自动接受后台管理。
-
-如需手动接入另一台已获授权的机器，在该机器上保持 `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:22020:127.0.0.1:22020 aliyun` 运行，再为需要接受配置下发的 EasyTier 核心添加 `--config-server tcp://127.0.0.1:22020/admin` 和唯一、固定的 `--machine-id <UUID>`。只在信任该控制台时启用。已存在的本地网络继续由原配置管理。
+在服务器上以部署用户读取 `~/.local/share/ictp-registry/admin-password` 获取 `admin` 的登录密码。首次部署会复用本机已有的管理密码或生成随机密码。密码文件仅限部署用户读取。成员数据保存在同目录 `registry.json`，管理员清单不包含设备证书、加密密钥或邀请凭证。普通客户端无需登录后台。
 
 ### 客户端邀请与版本发布
-
-在本机向已有 EasyTier Web 与 Nginx 的服务器部署时执行 `python deploy/registry/publish.py aliyun`。脚本使用本地 Docker 编译 Go 服务，通过 SSH 安装用户级 `ictp-registry.service`。Nginx 继续使用回环端口 11211，Registry 处理 `/ictp/v1`、`/ictp/join`、`/ictp/releases/`，其余请求转到 11212 的原管理页。成员数据保存在服务器的 `~/.local/share/ictp-registry/registry.json`。创建网络无需账号，公网请求按来源限速。邀请仅在申请方提交链接且邀请方确认后生效。
 
 从项目根目录构建并验证便携版。`scripts/invite-lab.mjs` 默认使用线上服务和临时设备，结束时解散测试网络。可以设置 `ICTP_REGISTRY=http://127.0.0.1:19191/ictp` 使用本地 Registry。`ICTP_EXPECT_DIRECT=1` 要求两端实际建立直连。
 
 ```powershell
 python desktop/build.py
-python -m zipfile -e artifacts/ICTP2P-Windows-x64.zip artifacts/package-test
-node scripts/invite-lab.mjs artifacts/package-test/ICTP2P/app
-node scripts/plugin-lab.mjs artifacts/package-test/ICTP2P/app --ssh
+python -m zipfile -e artifacts/ICTP2P-Windows-x64.zip artifacts/web-test
+node scripts/invite-lab.mjs artifacts/web-test/ICTP2P/app
+node scripts/plugin-lab.mjs artifacts/web-test/ICTP2P/app --ssh
 ```
 
 Windows 正式版由 [GitHub Actions](.github/workflows/windows-release.yml) 构建和发布。发布人只在本机签名，私钥默认路径为 `%LOCALAPPDATA%\ICTP2P-release\signing.pem`，可通过 `ICTP_RELEASE_KEY` 指定位置。
 
 1. 更新 `client/Cargo.toml`、`client/Cargo.lock` 和 `client/使用说明.txt`，提交后推送 `candidate-vX.Y.Z` 标签。Windows 构建完成后会生成 GitHub 预发布版。
-2. 从该预发布版下载 `ICTP2P-X.Y.Z-Windows-x64.zip` 到 `artifacts`，保留原文件名。解压到独立目录，检查客户端版本，按[开发指南](DEVELOPMENT.md)验收。
+2. 从该预发布版下载 `ICTP2P-X.Y.Z-Windows-x64.zip` 到 `artifacts`，保留原文件名。将整包解压到 `artifacts/web-test`，检查客户端版本，按[开发指南](DEVELOPMENT.md)验收。
 3. 运行 `node deploy/registry/release.mjs "本版更新内容"`，提交签名清单 `deploy/registry/latest.json`，推送正式标签 `vX.Y.Z`。工作流从预发布版取回同一份 ZIP，匹配清单中的 SHA-256 后将安装包和签名清单一起发布。
 
 ## 旧版 WireGuard 组网与下载实验
@@ -183,7 +175,7 @@ Iroh SSH 实验可单独运行，需要 Docker Linux x64、Node.js 和 curl。�
 
 ```powershell
 docker build -t ictp-xrdp:lab scripts/xrdp-lab
-node scripts/plugin-lab.mjs artifacts/package-test/ICTP2P/app --browser --desktop
+node scripts/plugin-lab.mjs artifacts/web-test/ICTP2P/app --browser --desktop
 ```
 
 Windows 虚拟机和安卓模拟器已停用，两个 Compose 文件均关闭自动重启。保留 `windows-data` 和 `android-data` 数据卷。

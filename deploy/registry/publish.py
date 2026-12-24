@@ -1,15 +1,28 @@
-﻿"""Install the local Go registry behind the existing EasyTier Web HTTPS upstream."""
-import io, subprocess, sys, tarfile
+"""Deploy the Rust registry and its embedded web console."""
+import argparse, io, subprocess, tarfile
 from pathlib import Path
 here = Path(__file__).resolve().parent
 root = here.parents[1]
-host = sys.argv[1]
+parser = argparse.ArgumentParser()
+parser.add_argument('host')
+parser.add_argument('--binary',type=Path)
+args = parser.parse_args()
+host = args.host
 if not host or host.startswith('-'):
     raise ValueError('Specify an SSH host alias')
-subprocess.run(['docker','run','--rm','-v',f'{root}:/app','-v','ictp-go-build:/root/.cache/go-build','-e','CGO_ENABLED=0','-w','/app','golang:1.27.3-alpine','go','build','-ldflags=-s -w','-o','artifacts/ictp-registry','./cmd/registry'],check=True)
+binary = args.binary
+if not binary:
+    subprocess.run(['docker','run','--rm','--cpus=1','--memory=1g',
+        '-v',f'{root}/cmd/registry:/app:ro','-v',f'{root}/artifacts:/out',
+        '-v','ictp-registry-cargo:/usr/local/cargo/registry',
+        '-w','/app','rust:bookworm','cargo','build','--release',
+        '--locked','--target-dir','/out/registry-target','-j','1'],check=True)
+    binary = root/'artifacts/registry-target/release/ictp-registry'
+if binary.read_bytes()[:4] != b'\x7fELF':
+    raise ValueError('Expected a Linux executable')
 stream = io.BytesIO()
 with tarfile.open(mode='w:gz', fileobj=stream) as tar:
-    tar.add(root/'artifacts/ictp-registry',arcname='registry.new')
+    tar.add(binary,arcname='registry.new')
     for name in ['install.sh','ictp-registry.service']:
         data=(here/name).read_bytes().replace(b'\r\n',b'\n')
         info=tarfile.TarInfo(name)
