@@ -65,13 +65,23 @@ async function call({ action, data: d }) {
       throw Error("端口范围为 1024 到 65535。");
     gate = await reserve(port);
     try {
+      // Local to this network's data directory. Never accept a listener
+      // or a public endpoint from a remote invitation or an API request.
+      const direct = await readFile(join(process.argv[2], "direct.json"), "utf8")
+        .then(JSON.parse, (error) => {
+          if (error.code !== "ENOENT") throw error;
+        });
+      const policy = process.env.ICTP_MANAGED_QUIC;
+      const automatic = d.epoch == null ? quic === "auto" : !["0", "1"].includes(policy);
       mesh = await startMesh({
+        automatic,
+        direct,
         ip,
         udp,
         seed,
         secret,
         port,
-        quic,
+        quic: !automatic && (d.epoch == null ? quic === true : policy === "1"),
         pluginPort,
         onExit: async () => {
           await disconnect();
@@ -97,6 +107,7 @@ async function call({ action, data: d }) {
             address: runtime.url,
             local: runtime.localURL,
             tasks: runtime.peer.tasks.size,
+            transfers: runtime.config.adaptive?.snapshot(),
             registered: runtime.registered,
           }
         : null,

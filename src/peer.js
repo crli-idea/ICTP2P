@@ -54,23 +54,37 @@ export class Peer {
     if (req.method === 'GET' && pull && this.config.pullTransfers) {
       const offer=this.offers.get(pull[1]);
       invariant(offer,'Transfer no longer available',404);
-      this.offers.delete(pull[1]);
-      res.writeHead(200,{'content-length':offer.bytes,'cache-control':'no-store'});
-      await pipeline(offer.stream,res,{signal:offer.signal});
+      const range=req.headers.range;
+      const match=range===undefined ? null : /^bytes=(0|[1-9][0-9]*)-$/.exec(range);
+      const start=match ? Number(match[1]) : 0;
+      invariant(range===undefined || (match && start<offer.bytes),'Invalid resume offset',416);
+      invariant(!offer.active || (match && !offer.retried),'Offer already requested',409);
+      if (offer.active) {
+        offer.retried=true;
+        offer.active.abort();
+      }
+      const active=offer.active=new AbortController();
+      const signal=AbortSignal.any([offer.signal,active.signal]);
+      res.once('close',()=>active.abort());
+      res.writeHead(match?206:200,{'content-length':offer.bytes-start,'cache-control':'no-store',
+        ...(match?{'content-range':`bytes ${start}-${offer.bytes-1}/${offer.bytes}`}:{})});
+      res.flushHeaders();
+      await pipeline(Readable.from(offer.makeStream(start,signal)),res,{signal});
       return true;
     }
     if (req.method === 'POST' && path === '/peer/pull-probe' && this.config.pullTransfers) {
       const body=await jsonBody(req,2048);
       const bytes=number(body.bytes,65536,32*1024**2,'probe bytes');
       const signal=AbortSignal.timeout(25000);
-      const stream=await this.openOffer(body.source,body.offer,bytes,signal);
+      const probe={};
+      const stream=await this.openOffer(body.source,body.offer,bytes,signal,body.cert,body.upMbps,probe);
       let received=0;
       for await (const chunk of stream) {
         received+=chunk.length;
         invariant(received<=bytes,'Probe too large');
         await this.download.take(chunk.length,signal);
       }
-      json(res,{bytes:received});
+      json(res,{bytes:received,...probe});
       return true;
     }
     if (req.method === 'POST' && path === '/peer/probe') {
@@ -118,7 +132,8 @@ export class Peer {
         const bytes=manifest.end-manifest.start+1;
         const offer=req.headers['x-ictp-offer'];
         if (offer) invariant(this.config.pullTransfers && step>0,'Unsupported transfer');
-        const stream=offer?await this.openOffer(manifest.route[step-1].url,offer,bytes,signal):req;
+        const stream=offer?await this.openOffer(manifest.route[step-1].url,offer,bytes,signal,
+          req.headers['x-ictp-quic-cert'],Math.min(Number(req.headers['x-ictp-up'])||Infinity,manifest.rateMbps)):req;
         const sha256=await this.receiveFile(stream,path,bytes,signal);
         invariant(sha256 === manifest.sha256,'Chunk checksum mismatch',422);
         const receipt=await this.deliver(manifest,path,sha256,step,signal); json(res,receipt);
@@ -137,36 +152,46 @@ export class Peer {
   }
   // EasyTier's proxy can deliver large HTTP responses much faster than large
   // request bodies. The sender still schedules each hop and waits for its receipt.
-  async withOffer(stream,bytes,signal,send) {
+  async withOffer(makeStream,bytes,signal,send) {
     const key=randomBytes(24).toString('hex');
-    this.offers.set(key,{stream,bytes,signal});
+    const offer={makeStream,bytes,signal};
+    this.offers.set(key,offer);
     try { return await send(key); }
-    finally { this.offers.delete(key);stream.destroy(); }
+    finally { this.offers.delete(key);offer.active?.abort(); }
   }
-  async openOffer(source,key,bytes,signal) {
+  async openOffer(source,key,bytes,signal,cert,upMbps,probe) {
     invariant(typeof key==='string' && /^[a-f0-9]{48}$/.test(key),'Invalid transfer');
     const url=endpoint(source);
     invariant(url!==this.config.url,'Cannot pull from the same node');
-    const response=await this.config.peerFetch(url+'/peer/offers/'+key,{
-      headers:{authorization:`Bearer ${this.config.token}`},signal,
-    });
-    if (!response.ok || Number(response.headers.get('content-length'))!==bytes) {
-      await response.body?.cancel();
-      throw Object.assign(Error('Missing or incomplete transfer'),{status:502});
-    }
-    return response.body;
+    const fetchPart=async(mode,offset,partSignal,retry=false)=>{
+      const response=await this.config.peerFetch(url+'/peer/offers/'+key,{
+        headers:{authorization:`Bearer ${this.config.token}`,...(retry?{range:`bytes=${offset}-`}:{})},
+        signal:partSignal,
+      },mode==='quic'?cert:undefined);
+      const valid=retry ? response.status===206 &&
+        response.headers.get('content-range')===`bytes ${offset}-${bytes-1}/${bytes}` : response.status===200;
+      if (!valid || !response.body || Number(response.headers.get('content-length'))!==bytes-offset) {
+        await response.body?.cancel().catch(()=>{});
+        throw Object.assign(Error('Missing or incomplete transfer'),{status:502,nonRetryable:true});
+      }
+      return response.body;
+    };
+    if (!cert || !this.config.adaptive?.cert()) return fetchPart('tcp',0,signal);
+    const rate=Math.min(this.download.mbps,upMbps>0?upMbps:Infinity);
+    return this.config.adaptive.pull({origin:url,cert,bytes,rate,signal,fetchPart,probe});
   }
   async measurePeer(target,bytes) {
     const block=randomBytes(Math.min(65536,bytes)), signal=AbortSignal.timeout(30000), start=performance.now(), self=this;
-    async function* payload() {
-      for (let remaining=bytes;remaining>0;) {
-        const chunk=block.subarray(0,Math.min(remaining,block.length)); await self.upload.take(chunk.length,signal); remaining-=chunk.length; yield chunk;
+    async function* payload(offset=0,partSignal=signal) {
+      for (let remaining=bytes-offset;remaining>0;) {
+        const pos=(bytes-remaining)%block.length;
+        const chunk=block.subarray(pos,Math.min(pos+remaining,block.length)); await self.upload.take(chunk.length,partSignal); remaining-=chunk.length; yield chunk;
       }
     }
     let data;
     if (this.config.pullTransfers) {
-      data=await this.withOffer(Readable.from(payload()),bytes,signal,offer=>
-        peerRequest(this.config,target+'/peer/pull-probe',{body:{source:this.config.url,offer,bytes},signal,timeout:30000}));
+      data=await this.withOffer(payload,bytes,signal,offer=>
+        peerRequest(this.config,target+'/peer/pull-probe',{body:{source:this.config.url,offer,bytes,cert:this.config.adaptive?.cert(),upMbps:this.upload.mbps},signal,timeout:30000}));
     } else {
       const response=await this.config.peerFetch(target+'/peer/probe',{method:'POST',headers:{authorization:`Bearer ${this.config.token}`,'content-length':String(bytes)},body:Readable.from(payload()),duplex:'half',signal});
       invariant(response.ok,`Probe failed: ${response.status}`,502);
@@ -174,7 +199,9 @@ export class Peer {
     }
     invariant(data.bytes === bytes,'Incomplete probe');
     const ms=Math.max(1,performance.now()-start);
-    return {mbps:bytes*8/(ms*1000),ms,bytes,measuredAt:Date.now()};
+    const effective=data.tailBytes>=131072 && data.tailBytes<=bytes && data.tailMs>0 && data.tailMs<=ms
+      ? data.tailBytes*8/(data.tailMs*1000) : bytes*8/(ms*1000);
+    return {mbps:Math.min(this.upload.mbps,effective),ms,bytes,measuredAt:Date.now()};
   }
   async receiveFile(stream,path,expected,signal) {
     const file=await open(path,'wx'), hash=createHash('sha256'); let received=0;
@@ -208,9 +235,9 @@ export class Peer {
     if (!routeGate) { routeGate=new RateGate(task.rateMbps); this.routeGates.set(key,routeGate); }
     routeGate.mbps=task.rateMbps;
     const self=this, begin=performance.now(), bytes=task.end-task.start+1;
-    async function* payload() {
-      for await (const chunk of createReadStream(path,{highWaterMark:65536})) {
-        await Promise.all([self.upload.take(chunk.length,signal),routeGate.take(chunk.length,signal)]); yield chunk;
+    async function* payload(offset=0,partSignal=signal) {
+      for await (const chunk of createReadStream(path,{start:offset,highWaterMark:65536,signal:partSignal})) {
+        await Promise.all([self.upload.take(chunk.length,partSignal),routeGate.take(chunk.length,partSignal)]); yield chunk;
       }
     }
     const manifest={...task,step:step+1,sha256};
@@ -220,7 +247,12 @@ export class Peer {
     let response;
     try {
       if(this.config.pullTransfers) {
-        response=await this.withOffer(Readable.from(payload()),bytes,transferSignal,offer=>
+        const cert=this.config.adaptive?.cert();
+        if (cert) {
+          headers['x-ictp-quic-cert']=cert;
+          headers['x-ictp-up']=String(this.upload.mbps);
+        }
+        response=await this.withOffer(payload,bytes,transferSignal,offer=>
           this.config.peerFetch(next.url+'/peer/chunks',{method:'POST',headers:{...headers,'x-ictp-offer':offer},signal:transferSignal}));
       } else {
         response=await this.config.peerFetch(next.url+'/peer/chunks',{

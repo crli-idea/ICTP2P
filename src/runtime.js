@@ -4,6 +4,7 @@ import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { equalToken, identifier, invariant, json, loadJSON, publicError, peerRequest, Store, endpoint } from './common.js';
+import { AdaptiveTransfers } from './adaptive.js';
 import { Peer } from './peer.js';
 import { Coordinator } from './coordinator.js';
 
@@ -22,6 +23,8 @@ export async function startRuntime(options={}) {
   invariant(role !== 'agent' || config.coordinator,'Agent requires --coordinator');
   config.peerFetch=options.peerFetch ?? ((url,init) => fetch(url,{...init,redirect:'error'}));
   config.pullTransfers=options.pullTransfers===true;
+  if (config.pullTransfers && options.adaptiveCert?.() && options.meshStatus)
+    config.adaptive=new AdaptiveTransfers(options.adaptiveCert,options.meshStatus);
   const coordinator=role === 'coordinator' ? new Coordinator(config) : null;
   const peer=new Peer(config,coordinator ? event => coordinator.event(event) : undefined);await peer.init();
   const server=createServer({maxHeaderSize:32768},async(req,res) => {

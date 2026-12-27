@@ -115,6 +115,13 @@ const caAccounts = computed(() => [
 ]);
 const localSsh = computed(() => plugins.value.find((p) => p.id === "ssh"));
 const link = (p: any) => net.value?.peers.find((item: any) => item.ip === p.ip);
+const transfers = computed<any[]>(() => net.value?.automatic ? state.value?.download?.transfers || [] : []);
+const incoming = (ip: string) => transfers.value.find(t => t.ip === ip)?.mode.toUpperCase();
+const reason: Record<string, string> = {
+  stable: "链路正常", loss: "检测到丢包", stall: "传输停顿",
+  slow: "持续低速", disconnect: "连接中断",
+};
+const mib = (bytes: number) => (bytes / 1048576).toFixed(2);
 const online = computed(() =>
   peer.value ? link(peer.value)?.direct : !!net.value,
 );
@@ -145,6 +152,40 @@ let timer: number,
   refreshing: Promise<void> | undefined,
   term: Terminal | undefined,
   socket: WebSocket | undefined;
+let fastUntil = 0, nextRefresh = 0, polling = false;
+let awaitingInvite = "";
+function followConnection() {
+  fastUntil = Date.now() + 45_000;
+  nextRefresh = Date.now() + 900;
+}
+async function pollPanel() {
+  if (polling || refreshing || document.hidden || busy.value || exited.value ||
+      update.value?.restarting || Date.now() < nextRefresh) return;
+  const fast = Date.now() < fastUntil;
+  const pendingJoin = state.value?.directory.applying.length;
+  if (!fast) awaitingInvite = "";
+  const inviting = awaitingInvite && awaitingInvite === group.value;
+  const connecting = net.value && Object.values(state.value.peers).some(
+    (p) => !link(p)?.direct,
+  );
+  polling = true;
+  nextRefresh = Date.now() + (fast && (pendingJoin || inviting || connecting) ? 1000 : 5000);
+  try {
+    // Only a membership change needs a server sync. Link status is local.
+    if (fast && (pendingJoin || inviting)) {
+      try {
+        await api("sync");
+      } catch {
+        fastUntil = 0; // fall back to the client's normal retry cadence
+      }
+    }
+    if (!busy.value && !exited.value && !document.hidden) await refresh();
+    if (inviting && pending.value.some((t: any) => t.network === awaitingInvite))
+      awaitingInvite = "";
+  } finally {
+    polling = false;
+  }
+}
 async function api(name: string, d: any = {}) {
   const r = await fetch("/api/" + name, {
     method: "POST",
@@ -177,6 +218,7 @@ async function refresh() {
       if (accepted && !dialog.value && !device.value && !busy.value) {
         group.value = accepted.network;
         s = await api("state");
+        followConnection();
         tell("已加入网络");
       }
       if (
@@ -250,6 +292,7 @@ function close() {
 }
 function switchNetwork(id: string) {
   return run(async () => {
+    awaitingInvite = "";
     manual.value = !id;
     group.value = id;
     drawer.value = false;
@@ -273,12 +316,15 @@ function enroll(op: string) {
     drawer.value = false;
     tab.value = "device";
     await refresh();
+    if (op === "join") followConnection();
     tell(op === "create" ? "网络已创建" : "已提交申请，请在邀请设备上确认");
   });
 }
 function showInvite() {
   return run(async () => {
     invite.value = await api("invite", { network: group.value });
+    awaitingInvite = group.value;
+    followConnection();
     show("邀请设备");
   });
 }
@@ -349,11 +395,14 @@ function act(op: string, d: any = {}, msg = "") {
       return;
     }
     await refresh();
+    if (op === "approve" || op === "resume" || op === "connect") followConnection();
     if (msg) tell(msg);
   });
 }
 function connect() {
   network.value = { ...state.value.settings, secret: "" };
+  if (!("epoch" in state.value.settings))
+    network.value.quic = "auto";
   show("连接虚拟网络");
 }
 function generate() {
@@ -532,9 +581,8 @@ onMounted(async () => {
     };
     watchStartup();
   }
-  timer = window.setInterval(() => {
-    if (!document.hidden && !busy.value && !exited.value && !update.value?.restarting) refresh();
-  }, 5000);
+  nextRefresh = Date.now() + 5000;
+  timer = window.setInterval(pollPanel, 1000);
 });
 onUnmounted(() => {
   close();
@@ -835,8 +883,8 @@ onUnmounted(() => {
               >
             </div>
             <div>
-              <Activity />QUIC Proxy<strong>{{
-                net ? (net.quic ? "已开启" : "已关闭") : "—"
+              <Activity />下载传输<strong>{{
+                net ? (net.automatic ? "自动" : net.quic ? "QUIC" : "TCP") : "—"
               }}</strong>
             </div>
           </div>
@@ -936,6 +984,7 @@ onUnmounted(() => {
             <span>{{
               link(p)?.direct ? `直连 · ${link(p).ms} ms` : "未直连"
             }}</span>
+            <span v-if="incoming(p.ip)">接收 · {{ incoming(p.ip) }}</span>
             <button @click="grant(String(id))">授权</button>
             <template v-if="current.owner">
               <button @click="manage('delegate', String(id))">
@@ -950,6 +999,7 @@ onUnmounted(() => {
             <Monitor /><strong>{{ p.name || p.ip }}</strong
             ><code>{{ p.ip }}</code
             ><span>{{ p.direct ? `直连 · ${p.ms} ms` : "等待直连" }}</span>
+            <span v-if="incoming(p.ip)">接收 · {{ incoming(p.ip) }}</span>
           </div>
           <p
             v-if="
@@ -1153,10 +1203,13 @@ onUnmounted(() => {
                 >下载端口<input type="number" v-model.number="network.port"
               /></label>
             </div>
-            <label class="check"
-              ><input type="checkbox" v-model="network.quic" />启用 QUIC
-              Proxy</label
-            >
+            <label>传输策略
+              <select v-model="network.quic">
+                <option value="auto">自动 · 仅下载按链路切换</option>
+                <option :value="false">TCP · 关闭 QUIC 代理</option>
+                <option :value="true">QUIC · 启用全网代理</option>
+              </select>
+            </label>
           </details>
           <button
             class="primary"
@@ -1237,7 +1290,14 @@ onUnmounted(() => {
                   : "等待汇聚机"
             }}</strong
             ><code>{{ state.download.address }}</code
-            ><template v-if="state.download.role === 'coordinator'"
+            ><p v-if="net?.automatic && !transfers.length">自动选择传输方式，等待对端测速或发送文件。</p>
+            <p v-for="t in transfers" :key="t.ip">
+              <strong>{{ t.ip }} → 本机 · {{ t.mode.toUpperCase() }}</strong><br />
+              {{ reason[t.reason] }} · 切换 {{ t.switches }} 次
+              <template v-if="t.resumed"> · 上次从 {{ t.resumed.toLocaleString() }} 字节续传</template><br />
+              累计接收（含测速）：TCP {{ mib(t.tcpBytes) }} MiB · QUIC {{ mib(t.quicBytes) }} MiB
+            </p>
+            <template v-if="state.download.role === 'coordinator'"
               ><button
                 @click="run(async () => copy((await api('token')).token))"
               >

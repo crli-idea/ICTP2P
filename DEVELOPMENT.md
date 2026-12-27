@@ -34,10 +34,13 @@
 | 邀请、审批、虚拟 IP、成员关系 | [服务端 Registry](cmd/registry/src/protocol.rs)、[客户端登记协议](client/registry.mjs) |
 | 多网络恢复、成员变化、权限隔离 | [Groups](client/src/groups.rs)、[本机身份与配置](client/src/identity.rs) |
 | 网络连接与转发 | [网络管理](client/src/network.rs)、[进程桥接](client/bridge.mjs)、[EasyTier 适配](src/easytier.js) |
+| 下载协议选择与断点续传 | [接收端策略](src/adaptive.js)、[分块传输](src/peer.js)、[回环适配器](client/transport/src/main.rs) |
 | 插件接口、注册、授权和会话 | [SDK](client/src/sdk.rs)、[内置插件](client/src/plugins/mod.rs)、[宿主](client/src/main.rs)、[网关](client/src/gateway.rs) |
 | SSH 认证与浏览器终端 | [内置 SSH 与 PTY](client/src/plugins/native_ssh.rs)、[系统 OpenSSH CA](client/src/plugins/ssh.rs)、[终端 WebSocket](client/src/terminal.rs)、[Web 客户端](client/web/Workspace.vue) |
 
 ## 当前优先事项和验收方法
+
+Windows 打包时自动编译下载适配器。单独构建可运行 `cargo build --release --locked --manifest-path client/transport/Cargo.toml`，将生成的 `ictp-quic` 或 `ictp-quic.exe` 放到客户端的 `app/bin`。将 `ICTP_TEST_QUIC` 指向该文件的绝对路径后运行 `npm test`，可同时验证真实证书和并发传输。自动模式使用与下载 TCP 相同端口号的虚拟 UDP 入口，无需新开公网端口。辅助进程不可用时回退 TCP。
 
 日常测试在 Windows 本机运行客户端和浏览器，Linux Docker 提供临时目标服务。按顺序运行构建和浏览器测试，结束后清理本轮启动的进程和容器。不要启动 Windows 虚拟机，安卓测试延期。记录虚拟网络两端各自的运行平台，区分宿主机进程和容器内的服务。
 

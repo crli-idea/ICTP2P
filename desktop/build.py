@@ -19,6 +19,8 @@ if not args.legacy:
     rust_env['RUSTFLAGS'] = (rust_env.get('RUSTFLAGS', '') + ' -C target-feature=+crt-static').strip()
     subprocess.run(['cargo','build','--release','--locked','--target','x86_64-pc-windows-msvc'],
                    cwd=client,env=rust_env,check=True)
+    subprocess.run(['cargo','build','--release','--locked','--target','x86_64-pc-windows-msvc'],
+                   cwd=client/'transport',env=rust_env,check=True)
     subprocess.run(['npm.cmd','ci','--ignore-scripts','--no-audit','--no-fund'],cwd=client/'web',check=True)
     subprocess.run(['npm.cmd','run','build'],cwd=client/'web',check=True)
 deps, output = args.deps.resolve(), args.out.resolve()
@@ -73,7 +75,7 @@ with tempfile.TemporaryDirectory(prefix='ictp-win-') as tmp:
     for name in (['Go','x-crypto','x-sys','Node','Tailscale','Wintun'] if args.legacy else ['Node']):
         shutil.copy2(deps/f'LICENSE-{name}.txt',app/'licenses')
     bundle('windows-x86_64',app)
-    for name in ['runtime','common','coordinator','peer','origin','sink','planner','tunnel','easytier']:
+    for name in ['runtime','common','coordinator','peer','origin','sink','planner','tunnel','easytier','adaptive','quic-adapter']:
         shutil.copy2(root/'src'/(name+'.js'),app/'src')
     for item in ['index.html','app.js','style.css']:
         shutil.copy2(root/'web'/item,app/'web')
@@ -83,6 +85,7 @@ with tempfile.TemporaryDirectory(prefix='ictp-win-') as tmp:
     else:
         shutil.copytree(client/'web/dist',app/'panel',dirs_exist_ok=True)
         shutil.copy2(client/'target/x86_64-pc-windows-msvc/release/ictp-client.exe',app/'bin')
+        shutil.copy2(client/'transport/target/x86_64-pc-windows-msvc/release/ictp-quic.exe',app/'bin')
         shutil.copy2(client/'bridge.mjs',app)
         shutil.copy2(client/'registry.mjs',app)
         for name in ['terminal.mjs','rdp.mjs']:
