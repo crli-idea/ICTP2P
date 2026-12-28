@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SSH 终端 · P2P</title>
+<link rel="stylesheet" href="/assets/term.css"><link rel="stylesheet" href="/assets/app.css">
+<script defer src="/assets/term.js"></script><script defer src="/assets/fit.js"></script><script defer src="/assets/app.js"></script>
+</head><body>
+<header><b><i>›_</i> SSH 终端</b><span>P2P</span><button id="refresh">刷新设备</button></header>
+<main><aside>
+<label for="net">虚拟网络</label><select id="net" aria-label="虚拟网络"></select>
+<h2>远端设备</h2><div id="devices"></div>
+<section id="access"><h2>本机共享</h2>
+<p id="rule">默认关闭。授权后，对方可使用你的本机账户操作终端。</p>
+<button id="share" disabled>允许所选设备连接一次</button><div id="shares"></div></section>
+</aside>
+<article><nav><strong id="name">选择远端设备</strong><span id="state">未连接</span><button id="connect" disabled>连接</button></nav>
+<div id="screen"><div id="empty"><i>›_</i><h1>打开远端终端</h1><p>选择同网设备，并在对方的 SSH 插件中允许本机连接。</p></div><div id="terminal"></div></div>
+<footer><span id="note" role="status">正在读取组网状态…</span><a href="/assets/licenses" target="_blank" rel="noopener">开源许可</a></footer>
+</article></main>
+<dialog id="confirm"><h1>允许对方操作这台电脑？</h1><p id="identity"></p><p id="warning"></p>
+<form method="dialog"><button value="cancel">取消</button><button class="primary" value="yes">允许一次</button></form></dialog>
+</body></html>

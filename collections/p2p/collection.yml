@@ -1,0 +1,3 @@
+id: p2p
+name: P2P
+plugins: [network, ssh]

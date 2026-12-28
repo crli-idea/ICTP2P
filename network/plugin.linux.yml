@@ -1,0 +1,31 @@
+id: network
+name: 虚拟局域网
+version: 0.1.0
+protocol: 2
+platforms: [linux]
+mode: resident
+entry: network
+args: [--managed]
+validate: true
+defaults:
+  device_name: ''
+  registry: https://et.1663543.xyz/ictp
+  seed: wss://all.1663543.xyz/ictp/seed
+  stun: true
+commands:
+  network.open: 1
+  network.url: 1
+  network.status: 1
+  network.list: 1
+  network.devices: 1
+  network.requests: 1
+  network.create: 1
+  network.invite: 1
+  network.join: 1
+  network.approve: 1
+  network.reject: 1
+  network.disconnect: 1
+  network.resume: 1
+  network.sync: 1
+  network.connect: 2
+  network.accept: 2

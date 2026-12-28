@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>虚拟局域网 · P2P</title><script defer src="/app.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f8;color:#172c3d;font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}
+header,nav,form,.line{display:flex;align-items:center;gap:12px}header{background:white;padding:15px 4vw;border-bottom:1px solid #dde4e9}b{font-size:18px}
+header span,small,p{color:#637484}header button,nav button:first-of-type,.line button:first-of-type{margin-left:auto}
+button,input{font:inherit;cursor:pointer;border-radius:8px;border:1px solid #d5dfe5;background:white;color:inherit;padding:8px 14px;white-space:nowrap}
+button:hover{border-color:#117965}button:disabled{opacity:.5}input{cursor:text;flex:1;min-width:0}main{max-width:1000px;margin:32px auto;padding:0 20px}
+section,article{background:white;border:1px solid #dde4e9;border-radius:14px;padding:22px;margin-bottom:16px}
+h1{font-size:23px}h2{font-size:17px;margin:0}form{margin-top:12px}.primary{background:#107565;color:white;border-color:transparent}
+small{display:block;font:13px/2 monospace}.line{padding:14px 0 0;border-top:1px solid #e4e9ee;margin-top:14px}strong{overflow-wrap:anywhere}
+.live{color:#107565}.muted{color:#637484}.line span:first-child{flex:1;min-width:0}#message{color:#934220}
+#ticket{background:#e1f5f1}#ticket input{width:100%}#mine{overflow-wrap:anywhere}nav{flex-wrap:wrap}
+@media(max-width:640px){main{padding:0 10px}header span{display:none}.line{flex-wrap:wrap}nav strong{width:100%}small{overflow-wrap:anywhere}}
+</style></head><body>
+<header><b>虚拟局域网</b><span>P2P</span><button id="refresh">同步网络</button></header>
+<main><h1>我的网络</h1><p id="mine"></p>
+<section><h2>添加网络</h2>
+<form id="create"><input maxlength="40" required aria-label="网络名称" placeholder="例如：家庭网络"><button class="primary">创建网络</button></form>
+<form id="join"><input required autocomplete="off" aria-label="邀请链接" placeholder="粘贴其他设备发出的一次性邀请链接"><button>申请加入</button></form>
+</section>
+<section hidden id="ticket"><h2>一次性邀请</h2><p id="expiry"></p><form><input aria-label="生成的链接" readonly><button id="copy" type="button">复制链接</button><button type="button" id="close">关闭</button></form></section>
+<p role="status" id="message"></p><div id="pending"></div><div id="groups"></div></main></body></html>

@@ -1,0 +1,22 @@
+id: ssh
+name: SSH 网页终端
+version: 0.1.0
+protocol: 2
+platforms: [linux]
+mode: resident
+entry: ssh
+args: [--managed]
+validate: true
+defaults:
+  session_minutes: 30
+commands:
+  ssh.open: 1
+  ssh.url: 1
+  ssh.status: 1
+  ssh.allow: 1
+  ssh.revoke: 1
+uses:
+  network.list: 1
+  network.devices: 1
+  network.connect: 2
+  network.accept: 2

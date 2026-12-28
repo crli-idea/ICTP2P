@@ -3,6 +3,10 @@
 /coverage/
 /node_modules/
 /artifacts/
+/target/
+/network/target/
+/ssh/target/
+/kit/local-web/target/
 *.log
 .env
 .DS_Store

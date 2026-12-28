@@ -1,5 +1,18 @@
 # ICTP2P
 
+## PlugHelm · P2P 插件组
+
+此分支在原有 ICTP2P 仓库中维护独立的 [P2P 组](collections/p2p/collection.yml)。Windows x64、Linux x64 使用同一份插件源码，不需要托盘插件。PlugHelm 负责发现、启停和授权，终端数据走设备之间的直连。
+
+| 插件 | 功能 | 验证 |
+| --- | --- | --- |
+| [network](network/README.md) | 用户态组网、创建网络、邀请和审批 | [双机联测](network/test/pair.py) |
+| [ssh](ssh/README.md) | 浏览器内置 SSH，目标设备逐次授权，无需系统 sshd | [网页终端联测](integration/ssh.py) |
+
+从[独立构建与启动](ssh/README.md#启动)开始。只需要组网时可[单独打包 network](network/README.md)。新插件只使用 PlugHelm v2 与[公开的组网能力](network/streams.md)，不加载旧客户端的内置插件。安装默认禁用；选择推荐绑定也不会开启终端共享。
+
+## 原版独立客户端（0.3.x）
+
 **ICTP2P 是基于用户态虚拟局域网的 Web 应用平台。** 用户打开本机浏览器，选择网络和设备，再打开目标设备授权的应用。SSH 终端、远程桌面、HTTP 网页、Agent 状态和协作下载都通过插件提供。
 
 [架构图](docs/index.html#program) · [开发指南](DEVELOPMENT.md) · [内置插件开发](plugins/README.md) · [项目约定](AGENTS.md) · [Windows 使用说明](client/使用说明.txt)

@@ -1,5 +1,16 @@
 # ICTP2P 开发指南
 
+## PlugHelm P2P 组
+
+在仓库根开发 [network](network/README.md) 与 [ssh](ssh/README.md)。每个目录独立维护 Cargo 锁文件、两种平台的清单、界面及单插件测试。[分组](collections/p2p/collection.yml)只决定默认展示；调用权取决于用户绑定与能力版本。无需修改原版客户端注册表或 PlugHelm 管理器。
+
+- [打包脚本](bundle.py)仅接受独立管理器可执行文件、已构建的插件与按需下载的网络引擎。检查清单，显式选用推荐设置时只建立四项绑定。
+- [本机网页库](kit/local-web/README.md)是仓库内独立构建的源码，分别静态链接。网页凭据只属于签发实例，不能跨插件复用。
+- [公开流契约](network/streams.md)规定一次性票据、双向校验与撤销。目标端对设备单次授权，通过已认证的连接交换临时 SSH 公钥；不依赖原版 SSH CA。
+- 按[组合验证](ssh/README.md#测试)准备干净的 Linux 包与 Registry。可在 Linux 环境执行 `cargo build --release --locked --manifest-path cmd/registry/Cargo.toml` 取得 `cmd/registry/target/release/ictp-registry`。可选桌面组合测试只读已打包的插件及分组，不使用个人配置。
+
+## 原版客户端开发
+
 一个插件的开发起点是用户在浏览器里要完成的操作。例如用户选中工作电脑，点击「SSH 终端」，在网页里登录、执行 `whoami`、看到工作电脑上的账号，最后关闭会话。客户端负责连接哪台设备、使用哪个虚拟地址以及如何传输数据。
 
 ## 区分两种 Web 页面

@@ -1,0 +1,7 @@
+menu:
+  items:
+    - {command: ssh.open, label: 打开 SSH 网页终端}
+    - {action: settings, label: 终端设置}
+settings:
+  fields:
+    - {key: session_minutes, type: number, min: 1, max: 120, label: 会话与共享时限（分钟）}

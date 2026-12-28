@@ -182,7 +182,7 @@
       <h2 id="program-title">客户端架构</h2>
       <p>服务端登记网络与设备，客户端通过 EasyTier 建立用户态虚拟网络。终端、桌面和网页等应用共享连接，各自管理操作权限。其他视图保留了旧版组网和下载实验。</p>
       <div class="switch" role="group" aria-label="选择组网实现">
-        <button data-mode="easytier" aria-pressed="true">EasyTier · 插件客户端</button>
+        <button data-mode="easytier" aria-pressed="true">PlugHelm · P2P</button>
         <button data-mode="desktop" aria-pressed="false">已有 Tailscale</button>
         <button data-mode="direct" aria-pressed="false">普通直连</button>
         <button data-mode="static" aria-pressed="false">静态 WireGuard</button>
@@ -191,7 +191,7 @@
       </div>
       <div id="variants" aria-live="polite">
         <div id="easytier">
-          <p>一端创建网络并邀请，另一端扫码或粘贴链接，邀请方核对设备指纹后确认。每个网络独立恢复插件与授权。下载使用独立令牌，停止下载后网络继续运行。<a href="../README.md#easytier-直连与-quic">启动与部署</a></p>
+          <p>当前分支的 <a href="../collections/p2p/collection.yml">P2P 组</a>由两个独立插件组成。先用 <a href="../network/README.md">network</a> 创建网络、邀请和审批，再用 <a href="../ssh/README.md">ssh</a> 单独允许指定设备连接一次。两端通过 PlugHelm v2 协商，按<a href="../network/streams.md">流契约</a>传输数据。<a href="../DEVELOPMENT.md">开发与验证</a></p>
         </div>
         <div id="desktop" hidden>
           <p>解压后双击 <code>ICTP2P.exe</code>。现有电脑复用 Tailscale 服务。安装包也附带同一引擎，干净系统上的服务和驱动安装尚待实测。<a href="../desktop/使用说明.txt">使用说明</a></p>
@@ -255,28 +255,28 @@
               <path class="connector network-line ack" d="M212 162V65H348" marker-end="url(#class-network-call)"/>
               <path class="connector network-line ack" d="M828 162V65H692" marker-end="url(#class-network-call)"/>
               <text class="wire-label network-label" x="225" y="106">创建 · 审批</text>
-              <text class="wire-label network-label" x="815" y="106" text-anchor="end">扫码 · 入网</text>
+              <text class="wire-label network-label" x="815" y="106" text-anchor="end">邀请 · 入网</text>
               <rect class="download-area" x="16" y="162" width="392" height="536" rx="14"/>
               <rect class="download-area" x="632" y="162" width="392" height="536" rx="14"/>
               <text class="mesh-title" x="38" y="201">客户端 A · 发起连接</text>
               <text class="mesh-title" x="654" y="201">客户端 B · 提供服务</text>
               <g transform="translate(38 224)">
                 <rect class="network-area" width="348" height="104" rx="8"/>
-                <text class="class-name network-label" x="18" y="29">EasyTier · 10.203.1.1</text>
-                <text class="mesh-copy" x="18" y="56">查询链路状态，连接目标虚拟端口</text>
-                <text class="mesh-code" x="18" y="84">Groups → gateway::open()</text>
+                <text class="class-name network-label" x="18" y="29">network · 10.203.1.1</text>
+                <text class="mesh-copy" x="18" y="56">EasyTier 直连、核对设备证书</text>
+                <text class="mesh-code" x="18" y="84">network.connect · v2</text>
               </g>
               <g transform="translate(654 224)">
                 <rect class="network-area" width="348" height="104" rx="8"/>
-                <text class="class-name network-label" x="18" y="29">EasyTier · 10.203.1.2</text>
+                <text class="class-name network-label" x="18" y="29">network · 10.203.1.2</text>
                 <text class="mesh-copy" x="18" y="56">仅接收指定服务，隔离本机管理接口</text>
-                <text class="mesh-code" x="18" y="84">gateway::listen()</text>
+                <text class="mesh-code" x="18" y="84">network.accept · v2</text>
               </g>
               <path class="connector" d="M386 270H654" marker-end="url(#class-call)"/>
               <path class="connector" d="M654 284H386" marker-end="url(#class-call)"/>
               <g text-anchor="middle">
                 <text class="class-name" x="520" y="250">UDP 直连</text>
-                <text class="mesh-copy" x="520" y="312">SSH · HTTP · 文件</text>
+                <text class="mesh-copy" x="520" y="312">双向 TLS · SSH</text>
                 <text class="wire-label" x="520" y="335">直连失败即暂停</text>
               </g>
               <path class="connector" d="M212 377V328" marker-end="url(#class-call)"/>
@@ -285,38 +285,38 @@
               <path class="connector" d="M828 483V531" marker-end="url(#class-call)"/>
               <g transform="translate(38 377)">
                 <rect class="class-box" width="348" height="106" rx="8"/>
-                <text class="class-name" x="18" y="29">PluginHost · 插件管理</text>
-                <text class="mesh-copy" x="18" y="56">管理启停，携带本机身份请求服务</text>
-                <text class="mesh-code" x="18" y="84">身份验证 · 双向 TLS</text>
+                <text class="class-name" x="18" y="29">ssh · 发起端</text>
+                <text class="mesh-copy" x="18" y="56">请求业务流，核验目标主机密钥</text>
+                <text class="mesh-code" x="18" y="84">单次票据 · 定期复核连接</text>
               </g>
               <g transform="translate(654 377)">
                 <rect class="class-box" width="348" height="106" rx="8"/>
-                <text class="class-name" x="18" y="29">PluginHost · 本地授权</text>
+                <text class="class-name" x="18" y="29">ssh · 接收端</text>
                 <text class="mesh-copy" x="18" y="56">核验已配对设备、操作和目标账号</text>
-                <text class="mesh-code" x="18" y="84">设备指纹 · 按账号签发 5 分钟证书</text>
+                <text class="mesh-code" x="18" y="84">按设备单次授权 · 撤权即断开</text>
               </g>
               <g transform="translate(38 531)">
                 <rect class="class-box" width="348" height="144" rx="8"/>
-                <text class="class-name" x="18" y="30">本地浏览器 · Web 插件</text>
-                <text class="mesh-copy" x="18" y="61">Web SSH 终端　·　远端 HTTP 页面</text>
-                <text class="mesh-copy" x="18" y="91">浏览器远程桌面 · IronRDP</text>
-                <text class="mesh-copy" x="18" y="121">查看 Agent　·　发起协作下载</text>
+                <text class="class-name" x="18" y="30">本地浏览器 · 网页终端</text>
+                <text class="mesh-copy" x="18" y="61">选择网络和目标设备</text>
+                <text class="mesh-copy" x="18" y="91">WebSocket 输入与回显</text>
+                <text class="mesh-copy" x="18" y="121">调整窗口 · 断开会话</text>
               </g>
               <g transform="translate(654 531)">
                 <rect class="class-box" width="348" height="144" rx="8"/>
-                <text class="class-name" x="18" y="30">目标插件 · 仅启用所需服务</text>
-                <text class="mesh-copy" x="18" y="61">内置 SSH → PTY　·　系统 OpenSSH</text>
-                <text class="mesh-copy" x="18" y="91">已有 RDP 服务　·　系统登录验证</text>
-                <text class="mesh-copy" x="18" y="121">Agent 状态 · 下载 TCP / QUIC 自适应</text>
+                <text class="class-name" x="18" y="30">目标系统 · 普通用户</text>
+                <text class="mesh-copy" x="18" y="61">内置 SSH → PTY → Shell</text>
+                <text class="mesh-copy" x="18" y="91">无需系统 sshd 或开放 22 端口</text>
+                <text class="mesh-copy" x="18" y="121">会话结束后回收进程</text>
               </g>
               <g text-anchor="middle">
                 <text class="wire-label" x="520" y="430">两端使用同一套程序</text>
                 <text class="wire-label" x="520" y="452">角色可互换</text>
                 <rect class="class-box" x="403" y="556" width="234" height="88" rx="8"/>
-                <text class="class-name" x="520" y="588">GitHub Releases</text>
-                <text class="wire-label" x="520" y="618">签名清单 · Windows 更新包</text>
-                <path class="connector" d="M403 600H386" marker-end="url(#class-call)"/>
-                <path class="connector" d="M637 600H654" marker-end="url(#class-call)"/>
+                <text class="class-name" x="520" y="588">PlugHelm v2</text>
+                <text class="wire-label" x="520" y="618">各端独立管理启停与授权</text>
+                <path class="connector" d="M453 556V458H386" marker-end="url(#class-call)"/>
+                <path class="connector" d="M587 556V458H654" marker-end="url(#class-call)"/>
               </g>
             </g>
             <g id="download-view">
@@ -476,7 +476,9 @@
         </dl>
       </div>
       <div id="mesh-info" hidden>
-        <h3>已验证的场景</h3>
+        <h3>PlugHelm P2P 验证</h3>
+        <p>Windows Chrome 到 Linux 容器验证了设备审批、UDP 直连、终端尺寸与回显、拒绝未授权连接和撤权断流。拆分仓库前，同一插件实现曾通过三次 Windows 到阿里云临时容器的公网测试，使用临时登记服务；不代表长期可用率。<a href="../integration/ssh.py">浏览器联测</a></p>
+        <h3>原版独立客户端 · 历史实验</h3>
         <dl>
           <div class="row"><dt>下载自动切换</dt><dd>0.3.7 起按上一跳选择 TCP 或 QUIC，块内续传后校验摘要。Windows 与 Linux 容器在队列拥塞下完成 2 MiB 下载。阿里云 Linux 经 SSH 隧道承载 WSS 回传时，2.3 秒停顿保持 TCP，4.65 秒停顿后切换 QUIC。后者验证了续传，不代表公网 UDP 直连性能。</dd></div>
           <div class="row"><dt>Windows ↔ Linux</dt><dd>用 Windows ZIP 的本机网页启动汇聚机，Linux 容器运行发布包中的协作节点。通过 Windows 的实际 UDP 地址直连，双向测速为 31.5 和 77.8 Mbps。Linux 回传 32 个 1 MiB 文件块，Windows 落盘校验通过。</dd></div>
@@ -744,8 +746,8 @@
       document.querySelector('.class-map figcaption'), diagram.querySelector('desc')];
     const variants = {
       easytier: {
-        caption: '蓝色虚线表示组网消息，绿色实线表示客户端之间的业务连接和本机调用。配对和服务授权由本机 Rust 宿主管理。',
-        description: 'Registry 登记网络和成员，EasyTier 引导服务协助 A 和 B 发现对方。A 在浏览器选择插件，插件宿主通过 EasyTier 直连 B。B 核验设备和操作权限，再调用本地服务。'
+        caption: '每台设备各自运行 PlugHelm，管理器仅分发控制与授权请求。终端字节通过 network 提供的加密直连传输。',
+        description: 'Registry 登记网络和成员，EasyTier 引导服务协助 A 和 B 发现对方。两端的 SSH 插件分别申请授权数据流，B 只为获准设备开启一次终端。'
       },
       lab: {
         text: labels.map(el => el.textContent),

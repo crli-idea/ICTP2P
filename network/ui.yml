@@ -1,0 +1,11 @@
+menu:
+  items:
+    - {command: network.open, label: 打开组网页面}
+    - {command: network.sync, label: 同步网络}
+    - {action: settings, label: 组网设置}
+settings:
+  fields:
+    - {key: device_name, type: text, label: 设备名称（留空使用主机名）}
+    - {key: registry, type: text, label: 协调服务地址}
+    - {key: seed, type: text, label: 引导节点}
+    - {key: stun, type: bool, label: 启用 STUN 地址发现}

@@ -1,0 +1,18 @@
+*{box-sizing:border-box}body{margin:0;background:#f2f5f8;color:#172c3d;font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}
+header,nav,footer,form{display:flex;align-items:center;gap:16px}header{height:68px;padding:0 3vw;background:white;border-bottom:1px solid #dfe5ea}b{font-size:18px}
+i{font:600 20px monospace;border-radius:8px;padding:5px 8px;background:#137867;color:white}
+header span,footer,h2,label,p,small{color:#637484}button,select{cursor:pointer;border-radius:8px;padding:9px 14px;border:1px solid #d3dce4;background:white;color:inherit;font:inherit}
+button:hover{border-color:#178676}button:disabled{cursor:default;opacity:.54}header button,nav button,footer a{margin-left:auto}
+main{display:grid;grid-template-columns:280px minmax(0,1fr);height:calc(100dvh - 68px);gap:20px;padding:24px 3vw}
+article,aside,dialog{background:white;border-radius:14px;border:1px solid #dae2e8;overflow:hidden}
+aside{padding:20px;overflow:auto;display:flex;flex-direction:column}aside>*{flex-shrink:0}select,aside button{width:100%}select{margin:8px 0}
+h2,label{font-weight:600;font-size:13px}h2{margin:18px 0 10px}#devices button{text-align:left;margin-bottom:6px;overflow-wrap:anywhere}
+small{display:block;font:12px/2 monospace}#devices [aria-pressed=true]{border-color:#138473;background:#eaf7f4;color:#07594c}
+#access{margin-top:auto;border-top:1px solid #e4e9ee}#shares button{margin-top:8px;color:#ac362d;overflow-wrap:anywhere}
+article{display:grid;grid-template-rows:64px minmax(0,1fr) 42px}nav,footer{padding:0 18px}strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#state{color:#607482;font-size:13px;white-space:nowrap}#state.live{color:#027a64}#connect,.primary{color:white;background:#107565;border:0;padding:8px 20px;white-space:nowrap}
+#connect.live{background:#a14236}#screen{background:#101c29;color:#ecf3fa;position:relative;overflow:hidden}
+#terminal{position:absolute;inset:15px}#empty{position:absolute;top:43%;width:100%;text-align:center;transform:translateY(-50%);padding:15px}
+#empty p{color:#a7b8ca}h1{font-size:20px;margin:18px 0 4px}footer{font-size:12px}footer a{color:inherit;white-space:nowrap}dialog{max-width:min(440px,94vw);padding:24px}
+dialog p{overflow-wrap:anywhere}dialog::backdrop{background:#0f223573}form{justify-content:end}
+@media(max-width:740px){main{display:block;height:auto}header span{display:none}aside{max-height:46vh;margin-bottom:12px}article{height:66vh}header,nav{gap:8px}}

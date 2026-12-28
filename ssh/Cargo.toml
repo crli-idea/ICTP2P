@@ -1,0 +1,27 @@
+[package]
+name = "ssh"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+local-web = { path = "../kit/local-web" }
+peer = { git = "https://github.com/crli-idea/PlugHelm.git", rev = "a0035af8536304704b03ed66c49b91eda201512f" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+tokio = { version = "1", features = ["rt", "net", "sync", "time", "macros", "io-util"] }
+axum = { version = "0.8", features = ["ws"] }
+russh = { version = "=0.67.1", default-features = false, features = ["ring", "cipher-aes-gcm"] }
+portable-pty = "0.9"
+rand = "0.10"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell"] }
+
+[profile.release]
+strip = true
+opt-level = "s"
