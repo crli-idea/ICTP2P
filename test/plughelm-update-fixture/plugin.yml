@@ -1,0 +1,12 @@
+id: netdesk.test
+name: NetDesk PlugHelm 测试插件
+version: "0.1.0"
+metadata:
+  distribution.source: github:crli-idea/NetDesk
+  distribution.asset: netdesk-plughelm-test-v0.1.0.zip
+platform: windows
+mode: resident
+abi: 1
+entry: netdesk_test.dll
+actions:
+  ping: 测试动作

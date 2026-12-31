@@ -1,0 +1,45 @@
+name: PlugHelm test fixture release
+
+on:
+  push:
+    tags: ['plughelm-v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build fixture and package
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -notmatch '^plughelm-v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Bad PlugHelm fixture tag' }
+          $version = $tag.Substring(9)
+          $spec = Get-Content test/plughelm-update-fixture/plugin.yml -Raw
+          if ($spec -notmatch ('version: "' + [regex]::Escape($version) + '"')) { throw 'Tag and plugin version differ' }
+          New-Item -ItemType Directory -Force dist/app | Out-Null
+          cl /nologo /LD /O2 test/plughelm-update-fixture/fixture.c /Fe:dist/app/netdesk_test.dll
+          Copy-Item test/plughelm-update-fixture/plugin.yml dist/app/plugin.yml
+          $hashes = @{}
+          foreach ($file in Get-ChildItem dist/app -File) {
+            $hashes[$file.Name] = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          }
+          $release = [ordered]@{
+            id = 'netdesk.test'
+            version = $version
+            platform = 'windows'
+            abi = 1
+            files = $hashes
+          }
+          $release | ConvertTo-Json -Depth 4 | Set-Content dist/release.json -Encoding utf8
+          Compress-Archive -Path dist/app,dist/release.json -DestinationPath ("netdesk-plughelm-test-v$version.zip")
+      - name: Publish fixture release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: gh release create $env:GITHUB_REF_NAME --verify-tag --title "NetDesk PlugHelm test $($env:GITHUB_REF_NAME.Substring(9))" --notes 'Isolated PlugHelm update fixture.' (Get-Item netdesk-plughelm-test-*.zip).FullName
