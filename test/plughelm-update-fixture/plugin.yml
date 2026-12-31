@@ -1,12 +1,12 @@
-id: netdesk.test
-name: NetDesk PlugHelm 测试插件
-version: "0.1.0"
+id: demo.echo
+name: 回声示例（更新测试）
+version: "0.1.1"
 metadata:
   distribution.source: github:crli-idea/NetDesk
-  distribution.asset: netdesk-plughelm-test-v0.1.0.zip
 platform: windows
 mode: resident
 abi: 1
-entry: netdesk_test.dll
+entry: echo.dll
 actions:
-  ping: 测试动作
+  ping: 回声测试
+  echo.0.1.1: 验证 0.1.1

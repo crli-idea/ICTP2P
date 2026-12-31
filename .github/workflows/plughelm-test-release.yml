@@ -1,45 +1,25 @@
 name: PlugHelm test fixture release
-
 on:
   push:
     tags: ['plughelm-v*.*.*']
-
 permissions:
   contents: write
-
 jobs:
   release:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build fixture and package
+      - name: Build isolated example
         shell: pwsh
         run: |
-          $tag = $env:GITHUB_REF_NAME
-          if ($tag -notmatch '^plughelm-v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Bad PlugHelm fixture tag' }
-          $version = $tag.Substring(9)
-          $spec = Get-Content test/plughelm-update-fixture/plugin.yml -Raw
-          if ($spec -notmatch ('version: "' + [regex]::Escape($version) + '"')) { throw 'Tag and plugin version differ' }
-          New-Item -ItemType Directory -Force dist/app | Out-Null
-          cl /nologo /LD /O2 test/plughelm-update-fixture/fixture.c /Fe:dist/app/netdesk_test.dll
-          Copy-Item test/plughelm-update-fixture/plugin.yml dist/app/plugin.yml
-          $hashes = @{}
-          foreach ($file in Get-ChildItem dist/app -File) {
-            $hashes[$file.Name] = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          }
-          $release = [ordered]@{
-            id = 'netdesk.test'
-            version = $version
-            platform = 'windows'
-            abi = 1
-            files = $hashes
-          }
-          $release | ConvertTo-Json -Depth 4 | Set-Content dist/release.json -Encoding utf8
-          Compress-Archive -Path dist/app,dist/release.json -DestinationPath ("netdesk-plughelm-test-v$version.zip")
-      - name: Publish fixture release
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          python -m pip install pyyaml
+          if ($LASTEXITCODE) { exit 1 }
+          python -B test/plughelm-update-fixture/package.py $env:GITHUB_REF_NAME
+      - name: Publish only as a test prerelease
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: pwsh
-        run: gh release create $env:GITHUB_REF_NAME --verify-tag --title "NetDesk PlugHelm test $($env:GITHUB_REF_NAME.Substring(9))" --notes 'Isolated PlugHelm update fixture.' (Get-Item netdesk-plughelm-test-*.zip).FullName
+        run: gh release create $env:GITHUB_REF_NAME --verify-tag --prerelease --latest=false --title "PlugHelm Echo test $env:GITHUB_REF_NAME" --notes 'Isolated plugin for PlugHelm update tests. Not a NetDesk client release.' demo.echo.zip index.json
