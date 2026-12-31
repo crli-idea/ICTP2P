@@ -1,6 +1,6 @@
 id: demo.echo
 name: 回声示例（更新测试）
-version: "0.1.1"
+version: "0.1.2"
 metadata:
   distribution.source: github:crli-idea/NetDesk
 platform: windows
@@ -9,4 +9,4 @@ abi: 1
 entry: echo.dll
 actions:
   ping: 回声测试
-  echo.0.1.1: 验证 0.1.1
+  echo.0.1.2: 验证 0.1.2
